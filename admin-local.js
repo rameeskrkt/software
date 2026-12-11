@@ -11,7 +11,9 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const ADMIN_PORT = Number(process.env.ADMIN_PORT || 4000);
+const IS_CLOUD = Boolean(process.env.PORT);
+const ADMIN_PORT = Number(process.env.PORT || process.env.ADMIN_PORT || 4000);
+const BIND_HOST = process.env.ADMIN_BIND_HOST || (IS_CLOUD ? "0.0.0.0" : "127.0.0.1");
 const TARGET_BACKEND_URL = String(process.env.TARGET_BACKEND_URL || "http://127.0.0.1:3001").replace(
   /\/+$/,
   ""
@@ -22,13 +24,15 @@ const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toSt
 const DIST_ADMIN_DIR = path.join(__dirname, "dist-admin");
 const LOCAL_COOKIE_NAME = "folio_local_admin";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_WINDOW_MS = 15 * 60 * 1000;
 
 if (!ADMIN_PASSWORD_RAW) {
-  console.error("ERROR: ADMIN_PASSWORD is not set in .env");
+  console.error("ERROR: ADMIN_PASSWORD is not set in environment.");
   process.exit(1);
 }
 if (!ADMIN_API_KEY) {
-  console.error("ERROR: ADMIN_API_KEY is not set in .env");
+  console.error("ERROR: ADMIN_API_KEY is not set in environment.");
   process.exit(1);
 }
 
@@ -91,45 +95,122 @@ function verifyAdminPassword(candidate) {
   return crypto.timingSafeEqual(a, b);
 }
 
+function isHttpsRequest(req) {
+  return Boolean(req.secure || req.headers["x-forwarded-proto"] === "https");
+}
+
 function isLocalAuthenticated(req) {
   const cookies = parseCookies(req);
   const parsed = verifyToken(cookies[LOCAL_COOKIE_NAME]);
   return Boolean(parsed && parsed.role === "local-admin");
 }
 
+// Brute-force rate limiter for admin login
+const failedAttempts = new Map();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of failedAttempts.entries()) {
+    if (now - entry.firstAt > LOCK_WINDOW_MS && (!entry.lockedUntil || now > entry.lockedUntil)) {
+      failedAttempts.delete(key);
+    }
+  }
+}, 5 * 60 * 1000).unref();
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const entry = failedAttempts.get(ip);
+  if (!entry) return { allowed: true };
+  if (entry.lockedUntil && now < entry.lockedUntil) {
+    return { allowed: false, retrySeconds: Math.ceil((entry.lockedUntil - now) / 1000) };
+  }
+  if (now - entry.firstAt > LOCK_WINDOW_MS) {
+    failedAttempts.delete(ip);
+    return { allowed: true };
+  }
+  return { allowed: true };
+}
+
+function recordFailedAttempt(ip) {
+  const now = Date.now();
+  const prev = failedAttempts.get(ip);
+  if (!prev || now - prev.firstAt > LOCK_WINDOW_MS) {
+    failedAttempts.set(ip, { count: 1, firstAt: now, lockedUntil: null });
+    return;
+  }
+  const count = prev.count + 1;
+  const lockedUntil = count >= MAX_FAILED_ATTEMPTS ? now + LOCK_WINDOW_MS : null;
+  failedAttempts.set(ip, { count, firstAt: prev.firstAt, lockedUntil });
+}
+
 const app = express();
+app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
+// Security headers & block search engine indexing
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+  next();
+});
+
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true });
+});
+
 app.get("/api/admin/session", (req, res) => {
-  res.json({ authenticated: isLocalAuthenticated(req) });
+  const authenticated = isLocalAuthenticated(req);
+  res.json({
+    authenticated,
+    storefrontUrl: authenticated ? TARGET_BACKEND_URL : null
+  });
 });
 
 app.post("/api/admin/login", express.json(), (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const rate = checkRateLimit(ip);
+  if (!rate.allowed) {
+    res.setHeader("Retry-After", String(rate.retrySeconds));
+    return res.status(429).json({
+      error: `Too many failed attempts. Try again in ${Math.ceil(rate.retrySeconds / 60)} minute(s).`
+    });
+  }
+
   const pw = String(req.body?.password || "");
   if (!verifyAdminPassword(pw)) {
+    recordFailedAttempt(ip);
     return res.status(401).json({ error: "Invalid admin password." });
   }
+
+  failedAttempts.delete(ip);
   const token = signToken({ role: "local-admin" });
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-  res.setHeader(
-    "Set-Cookie",
-    `${LOCAL_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
-  );
-  res.json({ ok: true, authenticated: true });
+  const cookieParts = [
+    `${LOCAL_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${maxAge}`
+  ];
+  if (isHttpsRequest(req)) cookieParts.push("Secure");
+  res.setHeader("Set-Cookie", cookieParts.join("; "));
+  res.json({ ok: true, authenticated: true, storefrontUrl: TARGET_BACKEND_URL });
 });
 
 app.post("/api/admin/logout", (req, res) => {
-  res.setHeader(
-    "Set-Cookie",
-    `${LOCAL_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
-  );
+  const cookieParts = [`${LOCAL_COOKIE_NAME}=`, "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"];
+  if (isHttpsRequest(req)) cookieParts.push("Secure");
+  res.setHeader("Set-Cookie", cookieParts.join("; "));
   res.json({ ok: true });
 });
 
 // Proxy all other /api/* requests to TARGET_BACKEND_URL with secret x-admin-key header
 app.use("/api", (req, res) => {
   if (!isLocalAuthenticated(req)) {
-    return res.status(401).json({ error: "Local admin authentication required." });
+    return res.status(401).json({ error: "Admin authentication required." });
   }
 
   const targetUrl = new URL(req.originalUrl, TARGET_BACKEND_URL);
@@ -138,7 +219,9 @@ app.use("/api", (req, res) => {
 
   const headers = { ...req.headers };
   delete headers.host;
-  delete headers.cookie; // Never forward local cookie to remote server
+  delete headers.cookie;
+  delete headers.origin;
+  delete headers.referer;
   headers["x-admin-key"] = ADMIN_API_KEY;
 
   const proxyReq = transport.request(
@@ -153,10 +236,12 @@ app.use("/api", (req, res) => {
         if (key.toLowerCase() === "set-cookie") continue;
         if (val !== undefined) res.setHeader(key, val);
       }
+      res.flushHeaders?.();
       proxyRes.pipe(res);
     }
   );
 
+  proxyReq.setTimeout(0);
   proxyReq.on("error", (err) => {
     if (!res.headersSent) {
       res.status(502).json({ error: `Target backend unreachable: ${err.message}` });
@@ -175,8 +260,7 @@ app.get("*", (req, res) => {
   res.sendFile(path.join(DIST_ADMIN_DIR, "index.html"));
 });
 
-// Strictly bind ONLY to localhost (127.0.0.1) so it is unreachable from outside
-app.listen(ADMIN_PORT, "127.0.0.1", () => {
-  console.log(`Private Local Admin UI: http://127.0.0.1:${ADMIN_PORT}/admin`);
+app.listen(ADMIN_PORT, BIND_HOST, () => {
+  console.log(`Admin Control Server listening on http://${BIND_HOST}:${ADMIN_PORT}/admin`);
   console.log(`Connected Target Backend: ${TARGET_BACKEND_URL}`);
 });

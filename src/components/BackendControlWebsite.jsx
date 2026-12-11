@@ -39,6 +39,7 @@ function validateStrongPassword(pw, shopName = "") {
 export function BackendControlWebsite({ onNavigateStorefront }) {
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [storefrontUrl, setStorefrontUrl] = useState(null);
   const [adminPasswordInput, setAdminPasswordInput] = useState("");
   const [showAdminPw, setShowAdminPw] = useState(false);
   const [adminLoginError, setAdminLoginError] = useState("");
@@ -88,6 +89,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
       .then((res) => {
         if (!mounted) return;
         setAuthenticated(Boolean(res?.authenticated));
+        if (res?.storefrontUrl) setStorefrontUrl(res.storefrontUrl);
         setAuthChecked(true);
       })
       .catch((err) => {
@@ -159,8 +161,9 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     setAdminLoginBusy(true);
     setAdminLoginError("");
     try {
-      await api.adminLogin(adminPasswordInput);
+      const res = await api.adminLogin(adminPasswordInput);
       setAuthenticated(true);
+      if (res?.storefrontUrl) setStorefrontUrl(res.storefrontUrl);
       setAdminPasswordInput("");
     } catch (err) {
       setAdminLoginError(err.message || "Invalid admin password.");
@@ -439,9 +442,11 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
           <div className="flex items-center gap-2 shrink-0">
             <a
-              href="/"
+              href={storefrontUrl || "/"}
+              target={storefrontUrl ? "_blank" : undefined}
+              rel={storefrontUrl ? "noopener noreferrer" : undefined}
               onClick={(e) => {
-                if (onNavigateStorefront) {
+                if (!storefrontUrl && onNavigateStorefront) {
                   e.preventDefault();
                   onNavigateStorefront();
                 }
