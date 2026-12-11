@@ -1,0 +1,331 @@
+import { useState } from "react";
+const NAV_ITEMS = [
+  { id: "catalog", label: "Catalog" },
+  { id: "inventory", label: "Inventory" },
+  { id: "pricing", label: "Pricing" },
+  { id: "billing", label: "Billing" }
+];
+const ICON_OPTIONS = [
+  "inventory_2",
+  "storefront",
+  "shopping_bag",
+  "local_mall",
+  "diamond",
+  "palette",
+  "bolt",
+  "star"
+];
+export const TopNav = ({
+  activeTab,
+  onSelectTab,
+  brand,
+  onUpdateBrand,
+  onExportBackup,
+  onImportBackup,
+  onPrimaryAction,
+  visibleTabs,
+  showPrimaryAction = true,
+  showBrandCustomizer = true,
+  primaryActionLabel,
+  readOnlyMode = false,
+  currentUser = null,
+  onLogout
+}) => {
+  const isBilling = activeTab === "billing";
+  const visibleNavItems = NAV_ITEMS.filter((item) => visibleTabs?.[item.id] !== false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [nameInput, setNameInput] = useState(brand?.name || "Folio");
+  const [iconInput, setIconInput] = useState(brand?.icon || "inventory_2");
+  const [logoImageInput, setLogoImageInput] = useState(brand?.logoImage || "");
+  const openModal = () => {
+    if (!showBrandCustomizer) return;
+    setNameInput(brand?.name || "Folio");
+    setIconInput(brand?.icon || "inventory_2");
+    setLogoImageInput(brand?.logoImage || "");
+    setModalOpen(true);
+  };
+  const handleImageUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setLogoImageInput(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+  const handleSaveBrand = (e) => {
+    e.preventDefault();
+    onUpdateBrand({
+      name: nameInput.trim() || "Folio",
+      icon: iconInput || "inventory_2",
+      logoImage: logoImageInput
+    });
+    setModalOpen(false);
+  };
+  const handleResetBrand = () => {
+    setNameInput("Folio");
+    setIconInput("inventory_2");
+    setLogoImageInput("");
+    onUpdateBrand({ name: "Folio", icon: "inventory_2", logoImage: "" });
+    setModalOpen(false);
+  };
+  const handleBackupFile = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || "{}"));
+        onImportBackup?.(parsed);
+        setModalOpen(false);
+      } catch {
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+  return <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
+      <div className="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-lg">
+        <div className="flex items-center gap-6 min-w-0">
+          <button
+    type="button"
+    onClick={openModal}
+    title="Click to customize logo and brand name"
+    className="flex items-center gap-2.5 px-1.5 py-1 -ml-1.5 rounded hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer"
+  >
+            {brand?.logoImage ? <img
+    src={brand.logoImage}
+    alt={brand.name || "Brand logo"}
+    className="w-8 h-8 rounded object-cover border border-light-outline-variant bg-light-surface-container-low"
+  /> : <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                {brand?.icon || "inventory_2"}
+              </span>
+            </span>}
+            <span className="font-headline text-title-lg text-light-on-surface">{brand?.name || "Folio"}</span>
+          </button>
+
+          <span className="hidden md:block h-6 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
+
+          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-gutter-sm">
+            {visibleNavItems.map((item) => {
+    const isActive = activeTab === item.id;
+    return <button
+      key={item.id}
+      type="button"
+      onClick={() => onSelectTab(item.id)}
+      aria-current={isActive ? "page" : void 0}
+      className={`px-3 py-1.5 rounded transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${isActive ? "bg-light-surface-container-low text-light-primary" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
+    >
+                  <span className="font-label text-label-lg">{item.label}</span>
+                </button>;
+  })}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-gutter-sm shrink-0">
+          {currentUser && <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
+            <span className="material-symbols-outlined text-[15px] text-light-primary shrink-0" aria-hidden="true">
+              storefront
+            </span>
+            <span className="font-label text-label-sm truncate max-w-[140px]">
+              {currentUser.shopName}
+            </span>
+            {onLogout && <button
+              type="button"
+              onClick={onLogout}
+              title="Sign out"
+              className="text-light-on-surface-variant hover:text-light-error cursor-pointer flex items-center"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">logout</span>
+            </button>}
+          </div>}
+
+          {showPrimaryAction && !readOnlyMode && <button
+    type="button"
+    onClick={onPrimaryAction}
+    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+  >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              add
+            </span>
+            <span className="font-label text-label-lg">
+              {primaryActionLabel || (isBilling ? "New Bill" : "Add Product")}
+            </span>
+          </button>}
+        </div>
+      </div>
+
+      {
+    /* Mobile Navigation Strip */
+  }
+      <nav
+    aria-label="Mobile navigation"
+    className="flex md:hidden items-center gap-1 px-page-margin pb-2.5 overflow-x-auto border-t border-light-outline-variant/50 pt-2"
+  >
+        {visibleNavItems.map((item) => {
+    const isActive = activeTab === item.id;
+    return <button
+      key={item.id}
+      type="button"
+      onClick={() => onSelectTab(item.id)}
+      aria-current={isActive ? "page" : void 0}
+      className={`px-3 py-1.5 rounded transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${isActive ? "bg-light-surface-container-low text-light-primary" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
+    >
+              <span className="font-label text-label-md">{item.label}</span>
+            </button>;
+  })}
+      </nav>
+
+      {modalOpen && <div
+    className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+    onClick={() => setModalOpen(false)}
+  >
+          <form
+    onSubmit={handleSaveBrand}
+    onClick={(e) => e.stopPropagation()}
+    className="w-full max-w-md rounded-md bg-light-surface-container-lowest border border-light-outline-variant shadow-xl p-6 flex flex-col gap-4"
+  >
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-title-lg text-light-on-surface">
+                Customize Brand
+              </h2>
+              <button
+    type="button"
+    onClick={() => setModalOpen(false)}
+    aria-label="Close brand settings"
+    className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low cursor-pointer"
+  >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Brand / Store Name
+              </span>
+              <input
+    type="text"
+    value={nameInput}
+    onChange={(e) => setNameInput(e.target.value)}
+    placeholder="Enter your store name"
+    className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+  />
+            </label>
+
+            <div className="flex flex-col gap-2">
+              <span className="font-label text-label-md text-light-on-surface">
+                Choose Icon
+              </span>
+              <div className="grid grid-cols-4 gap-2">
+                {ICON_OPTIONS.map((ic) => {
+    const selected = !logoImageInput && iconInput === ic;
+    return <button
+      key={ic}
+      type="button"
+      onClick={() => {
+        setIconInput(ic);
+        setLogoImageInput("");
+      }}
+      className={`h-10 rounded border flex items-center justify-center transition-colors cursor-pointer ${selected ? "bg-light-primary text-light-on-primary border-light-primary" : "bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:bg-light-surface-container-low"}`}
+    >
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                        {ic}
+                      </span>
+                    </button>;
+  })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <span className="font-label text-label-md text-light-on-surface">
+                Or Upload Custom Logo
+              </span>
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md cursor-pointer">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    upload
+                  </span>
+                  <span>Upload Image</span>
+                  <input
+    type="file"
+    accept="image/*"
+    onChange={handleImageUpload}
+    className="hidden"
+  />
+                </label>
+                {logoImageInput && <>
+                    <img
+    src={logoImageInput}
+    alt="Preview"
+    className="w-8 h-8 rounded object-cover border border-light-outline-variant"
+  />
+                    <button
+    type="button"
+    onClick={() => setLogoImageInput("")}
+    className="text-body-sm text-light-error hover:underline cursor-pointer"
+  >
+                      Remove
+                    </button>
+                  </>}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant">
+              <span className="font-label text-label-md text-light-on-surface">
+                Data Backup &amp; Restore
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+    type="button"
+    onClick={onExportBackup}
+    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md cursor-pointer"
+  >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
+                  <span>Export Backup</span>
+                </button>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md cursor-pointer">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">upload</span>
+                  <span>Restore Backup</span>
+                  <input
+    type="file"
+    accept="application/json,.json"
+    onChange={handleBackupFile}
+    className="hidden"
+  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant">
+              <button
+    type="button"
+    onClick={handleResetBrand}
+    className="px-3 py-1.5 rounded text-body-sm text-light-on-surface-variant hover:bg-light-surface-container-low cursor-pointer"
+  >
+                Reset Default
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+    type="button"
+    onClick={() => setModalOpen(false)}
+    className="px-4 py-2 rounded border border-light-outline-variant text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low cursor-pointer"
+  >
+                  Cancel
+                </button>
+                <button
+    type="submit"
+    className="px-4 py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container cursor-pointer"
+  >
+                  Save
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>}
+    </header>;
+};

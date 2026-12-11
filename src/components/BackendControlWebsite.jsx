@@ -1,0 +1,865 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, subscribeToStateEvents } from "../utils/api";
+import { applyUiTheme } from "../utils/theme";
+
+function formatDateTime(iso) {
+  if (!iso) return "Never";
+  try {
+    return new Date(iso).toLocaleString([], {
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function validateStrongPassword(pw, shopName = "") {
+  const str = String(pw || "");
+  if (str.length < 12) return "Password must be at least 12 characters long.";
+  if (/\s/.test(str)) return "Password cannot contain spaces.";
+  if (!/[A-Z]/.test(str)) return "Password must include at least 1 uppercase letter.";
+  if (!/[a-z]/.test(str)) return "Password must include at least 1 lowercase letter.";
+  if (!/[0-9]/.test(str)) return "Password must include at least 1 number.";
+  if (!/[^A-Za-z0-9]/.test(str)) return "Password must include at least 1 special symbol (e.g. !@#$%).";
+  const lower = str.toLowerCase();
+  const cleanShop = String(shopName || "").trim().toLowerCase();
+  if (cleanShop.length >= 3 && lower.includes(cleanShop)) {
+    return "Password cannot contain the shop name.";
+  }
+  if (/^(password|admin|qwerty|123456)/i.test(lower) || /(.)\1{3,}/.test(str)) {
+    return "Password is too predictable. Avoid common words or repeated characters.";
+  }
+  return null;
+}
+
+export function BackendControlWebsite({ onNavigateStorefront }) {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [adminPasswordInput, setAdminPasswordInput] = useState("");
+  const [showAdminPw, setShowAdminPw] = useState(false);
+  const [adminLoginError, setAdminLoginError] = useState("");
+  const [adminLoginBusy, setAdminLoginBusy] = useState(false);
+
+  const [shops, setShops] = useState([]);
+  const [brandName, setBrandName] = useState("Folio");
+  const [newShopName, setNewShopName] = useState("");
+  const [customPassword, setCustomPassword] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [oneTimeReveal, setOneTimeReveal] = useState(null); // { shopName, password }
+  const [messageDrafts, setMessageDrafts] = useState({});
+  const [broadcastInput, setBroadcastInput] = useState("");
+  const [filter, setFilter] = useState("all"); // "all" | "online" | "blocked"
+  const [connected, setConnected] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [toast, setToast] = useState("");
+
+  const showNotice = (msg) => {
+    setToast(msg);
+    window.clearTimeout(window.__adminToastTimer);
+    window.__adminToastTimer = window.setTimeout(() => setToast(""), 2600);
+  };
+
+  const syncShopsList = useCallback((serverShops = []) => {
+    setShops(serverShops);
+    setMessageDrafts((prev) => {
+      const next = { ...prev };
+      for (const s of serverShops) {
+        if (next[s.id] === undefined) {
+          next[s.id] = s.uiMessage || "";
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    applyUiTheme({ surfacePreset: "warm", primaryColor: "#972B16", borderRadius: "balanced" });
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    api
+      .getAdminSession()
+      .then((res) => {
+        if (!mounted) return;
+        setAuthenticated(Boolean(res?.authenticated));
+        setAuthChecked(true);
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        setErrorMsg(err.message || "Could not connect to backend server");
+        setAuthChecked(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    let mounted = true;
+
+    api
+      .getState()
+      .then((stateData) => {
+        if (!mounted) return;
+        if (stateData?.brand?.name) setBrandName(stateData.brand.name);
+        syncShopsList(stateData?.shops || []);
+      })
+      .catch((err) => {
+        if (!mounted) return;
+        if (err.status === 401) {
+          setAuthenticated(false);
+        } else {
+          setErrorMsg(err.message || "Could not load backend data");
+        }
+      });
+
+    const unsub = subscribeToStateEvents(
+      (msg) => {
+        if (!mounted) return;
+        if (msg?.state?.brand?.name) setBrandName(msg.state.brand.name);
+        if (Array.isArray(msg?.state?.shops)) {
+          syncShopsList(msg.state.shops);
+        }
+      },
+      (isUp) => {
+        if (mounted) setConnected(isUp);
+      },
+      { scope: "admin" }
+    );
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [authenticated, syncShopsList]);
+
+  const stats = useMemo(() => {
+    const total = shops.length;
+    const online = shops.filter((s) => s.online).length;
+    const blocked = shops.filter((s) => s.blocked).length;
+    return { total, online, blocked };
+  }, [shops]);
+
+  const filteredShops = useMemo(() => {
+    if (filter === "online") return shops.filter((s) => s.online);
+    if (filter === "blocked") return shops.filter((s) => s.blocked);
+    return shops;
+  }, [shops, filter]);
+
+  const handleAdminLogin = async (e) => {
+    e.preventDefault();
+    if (!adminPasswordInput) return;
+    setAdminLoginBusy(true);
+    setAdminLoginError("");
+    try {
+      await api.adminLogin(adminPasswordInput);
+      setAuthenticated(true);
+      setAdminPasswordInput("");
+    } catch (err) {
+      setAdminLoginError(err.message || "Invalid admin password.");
+    } finally {
+      setAdminLoginBusy(false);
+    }
+  };
+
+  const handleAdminLogout = async () => {
+    try {
+      await api.adminLogout();
+    } catch {
+    }
+    setAuthenticated(false);
+    setShops([]);
+    setOneTimeReveal(null);
+  };
+
+  const handleCreateShop = async (e) => {
+    e.preventDefault();
+    const shopName = newShopName.trim();
+    const password = customPassword.trim();
+    if (!shopName) {
+      setCreateError("Please enter a shop name.");
+      return;
+    }
+    if (password) {
+      const pwErr = validateStrongPassword(password, shopName);
+      if (pwErr) {
+        setCreateError(pwErr);
+        return;
+      }
+    }
+    setCreating(true);
+    setCreateError("");
+    try {
+      const res = await api.createShop(shopName, password);
+      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
+      if (res?.oneTimePassword) {
+        setOneTimeReveal({ shopName: res.shop?.shopName || shopName, password: res.oneTimePassword });
+      }
+      setNewShopName("");
+      setCustomPassword("");
+      showNotice(`Created strong access for "${shopName}"`);
+    } catch (err) {
+      setCreateError(err.message || "Failed to create shop");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleCopyOneTime = async () => {
+    if (!oneTimeReveal) return;
+    const text = `Shop Name: ${oneTimeReveal.shopName}\nPassword: ${oneTimeReveal.password}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showNotice(`Copied credentials for ${oneTimeReveal.shopName}`);
+    } catch {
+      showNotice("Copy failed — select and copy manually");
+    }
+  };
+
+  const handleRegeneratePassword = async (shop) => {
+    try {
+      const res = await api.controlShop(shop.id, { regeneratePassword: true });
+      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
+      if (res?.oneTimePassword) {
+        setOneTimeReveal({ shopName: shop.shopName, password: res.oneTimePassword });
+      }
+      showNotice(`Generated new strong password for ${shop.shopName}`);
+    } catch (err) {
+      showNotice(`Error: ${err.message}`);
+    }
+  };
+
+  const handleSaveShopMessage = async (shop) => {
+    const msg = (messageDrafts[shop.id] ?? "").trim();
+    try {
+      const res = await api.controlShop(shop.id, { uiMessage: msg });
+      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
+      showNotice(msg ? `Message sent to ${shop.shopName}'s UI` : `Cleared message for ${shop.shopName}`);
+    } catch (err) {
+      showNotice(`Error: ${err.message}`);
+    }
+  };
+
+  const handleClearShopMessage = async (shop) => {
+    setMessageDrafts((prev) => ({ ...prev, [shop.id]: "" }));
+    try {
+      const res = await api.controlShop(shop.id, { uiMessage: "" });
+      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
+      showNotice(`Cleared message for ${shop.shopName}`);
+    } catch (err) {
+      showNotice(`Error: ${err.message}`);
+    }
+  };
+
+  const handleToggleBlock = async (shop) => {
+    const nextBlocked = !shop.blocked;
+    try {
+      const res = await api.controlShop(shop.id, {
+        blocked: nextBlocked,
+        blockedReason: nextBlocked
+          ? (
+              messageDrafts[shop.id] ||
+              shop.uiMessage ||
+              "Pay ₹499 to keep your connection active."
+            ).trim()
+          : ""
+      });
+      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
+      showNotice(nextBlocked ? `Blocked UI for ${shop.shopName}` : `Unblocked UI for ${shop.shopName}`);
+    } catch (err) {
+      showNotice(`Error: ${err.message}`);
+    }
+  };
+
+  const handleBroadcastAll = async (e) => {
+    e.preventDefault();
+    const msg = broadcastInput.trim();
+    try {
+      const res = await api.broadcastShopMessage(msg);
+      if (Array.isArray(res?.shops)) {
+        setShops(res.shops);
+        const syncedDrafts = {};
+        for (const s of res.shops) syncedDrafts[s.id] = msg;
+        setMessageDrafts(syncedDrafts);
+      }
+      showNotice(msg ? "Message pushed to all shops" : "Cleared message for all shops");
+    } catch (err) {
+      showNotice(`Error: ${err.message}`);
+    }
+  };
+
+  const handleDeleteShop = async (shop) => {
+    try {
+      const res = await api.deleteShop(shop.id);
+      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
+      if (oneTimeReveal?.shopName === shop.shopName) setOneTimeReveal(null);
+      showNotice(`Revoked access for ${shop.shopName}`);
+    } catch (err) {
+      showNotice(`Error: ${err.message}`);
+    }
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-light-surface text-light-on-surface flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-light-primary border-t-transparent rounded-full animate-spin" />
+          <p className="font-body text-body-md text-light-on-surface-variant">
+            Checking Backend Session...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (errorMsg) {
+    return (
+      <div className="min-h-screen bg-light-surface text-light-on-surface flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-md bg-light-surface-container-lowest border border-light-error/40 p-6 space-y-4 shadow-sm">
+          <h1 className="font-headline text-title-lg text-light-error">
+            Backend Server Unreachable
+          </h1>
+          <p className="font-body text-body-md text-light-on-surface-variant">{errorMsg}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md cursor-pointer"
+          >
+            Retry Connection
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Admin Login Gate
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-light-surface text-light-on-surface flex items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-md bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-7 space-y-6">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded bg-light-primary text-light-on-primary flex items-center justify-center">
+              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                shield_lock
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-title-lg text-light-on-surface">
+                {brandName} Backend Login
+              </h1>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Protected admin panel — enter your Admin Password
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleAdminLogin} className="space-y-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">Admin Password</span>
+              <div className="relative">
+                <input
+                  type={showAdminPw ? "text" : "password"}
+                  required
+                  autoFocus
+                  value={adminPasswordInput}
+                  onChange={(e) => setAdminPasswordInput(e.target.value)}
+                  placeholder="Enter admin password"
+                  className="w-full px-3 py-2.5 pr-10 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-mono text-mono-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminPw((v) => !v)}
+                  aria-label={showAdminPw ? "Hide password" : "Show password"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer flex items-center"
+                >
+                  <span className="material-symbols-outlined text-[18px]">
+                    {showAdminPw ? "visibility_off" : "visibility"}
+                  </span>
+                </button>
+              </div>
+            </label>
+
+            {adminLoginError && (
+              <div className="p-3 rounded bg-light-error-container text-on-error-container text-body-sm">
+                {adminLoginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={adminLoginBusy}
+              className="w-full py-2.5 px-4 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {adminLoginBusy ? "Verifying..." : "Unlock Backend"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col font-body">
+      {/* Header */}
+      <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
+        <div className="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-lg">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                shield_lock
+              </span>
+            </span>
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="font-headline text-title-lg text-light-on-surface truncate">
+                {brandName} Backend
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                  connected
+                    ? "bg-success-container text-on-success-container"
+                    : "bg-light-error-container text-on-error-container"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    connected ? "bg-success animate-pulse" : "bg-light-error"
+                  }`}
+                />
+                {connected ? "Live" : "Reconnecting"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/"
+              onClick={(e) => {
+                if (onNavigateStorefront) {
+                  e.preventDefault();
+                  onNavigateStorefront();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                open_in_new
+              </span>
+              <span className="hidden sm:inline">Open Storefront</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={handleAdminLogout}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                logout
+              </span>
+              <span>Lock</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 w-full max-w-5xl mx-auto px-page-margin py-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+        {/* Heading */}
+        <section className="flex flex-col gap-1">
+          <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
+            Shop Access &amp; UI Control
+          </h1>
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Passwords are encrypted with salted <code className="font-mono text-mono-sm">scrypt</code> hashes and protected by brute-force lockout &amp; signed <code className="font-mono text-mono-sm">HttpOnly</code> sessions.
+          </p>
+        </section>
+
+        {/* Generate Shop & Strong Password Card */}
+        <form
+          onSubmit={handleCreateShop}
+          className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-5 space-y-4 shadow-sm"
+        >
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">
+              add_business
+            </span>
+            <h2 className="font-headline text-title-md text-light-on-surface">
+              Generate Shop Name &amp; Strong Password
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <label className="sm:col-span-5 flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">Shop Name</span>
+              <input
+                type="text"
+                required
+                value={newShopName}
+                onChange={(e) => setNewShopName(e.target.value)}
+                placeholder="e.g. Malabar Ceramics"
+                className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+              />
+            </label>
+
+            <label className="sm:col-span-4 flex flex-col gap-1.5">
+              <span className="font-label text-label-md text-light-on-surface">
+                Custom Password <span className="text-light-on-surface-variant font-normal">(optional)</span>
+              </span>
+              <input
+                type="text"
+                value={customPassword}
+                onChange={(e) => setCustomPassword(e.target.value)}
+                placeholder="Blank = 16-char strong password"
+                className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-mono text-mono-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={creating}
+              className="sm:col-span-3 px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 h-[42px]"
+            >
+              {creating ? "Generating..." : "Generate Access"}
+            </button>
+          </div>
+
+          {createError && (
+            <div className="p-3 rounded bg-light-error-container text-on-error-container text-body-sm">
+              {createError}
+            </div>
+          )}
+
+          {/* One-Time Generated Password Box */}
+          {oneTimeReveal && (
+            <div className="p-4 rounded bg-success-container/60 border border-success/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="font-label text-label-md text-on-success-container flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px]">verified_user</span>
+                  <span>One-Time Credentials for {oneTimeReveal.shopName}</span>
+                </div>
+                <div className="font-mono text-mono-md text-light-on-surface">
+                  Password: <span className="font-bold select-all">{oneTimeReveal.password}</span>
+                </div>
+                <p className="text-body-sm text-on-success-container">
+                  Copy and share this now — it is hashed on the server and cannot be viewed again.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyOneTime}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-success text-on-success font-label text-label-md cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">content_copy</span>
+                  <span>Copy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOneTimeReveal(null)}
+                  className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
+
+        {/* Summary KPI Strip */}
+        <section aria-label="Shop summary" className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+          <button
+            type="button"
+            onClick={() => setFilter("all")}
+            className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+              filter === "all"
+                ? "bg-light-surface-container-lowest border-light-primary ring-1 ring-light-primary/20 shadow-sm"
+                : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                Authorized Shops
+              </span>
+              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                storefront
+              </span>
+            </div>
+            <div className="font-headline text-headline-lg text-light-on-surface tabular-nums mt-1">
+              {stats.total}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilter("online")}
+            className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+              filter === "online"
+                ? "bg-light-surface-container-lowest border-success ring-1 ring-success/20 shadow-sm"
+                : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                Online Now
+              </span>
+              <span className="material-symbols-outlined text-[18px] text-success" aria-hidden="true">
+                wifi
+              </span>
+            </div>
+            <div className="font-headline text-headline-lg text-success tabular-nums mt-1">
+              {stats.online}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFilter("blocked")}
+            className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+              filter === "blocked"
+                ? "bg-light-surface-container-lowest border-light-error ring-1 ring-light-error/20 shadow-sm"
+                : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-label text-label-md text-light-on-surface-variant">
+                Blocked UI
+              </span>
+              <span className="material-symbols-outlined text-[18px] text-light-error" aria-hidden="true">
+                block
+              </span>
+            </div>
+            <div className="font-headline text-headline-lg text-light-error tabular-nums mt-1">
+              {stats.blocked}
+            </div>
+          </button>
+        </section>
+
+        {/* Broadcast Message Bar */}
+        {shops.length > 0 && (
+          <form
+            onSubmit={handleBroadcastAll}
+            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+          >
+            <div className="flex items-center gap-2 font-label text-label-md text-light-on-surface shrink-0">
+              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                campaign
+              </span>
+              <span>All Shops UI Message</span>
+            </div>
+            <input
+              type="text"
+              value={broadcastInput}
+              onChange={(e) => setBroadcastInput(e.target.value)}
+              placeholder="Send a message to every shop's UI..."
+              className="flex-1 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+            />
+            <div className="flex gap-2 shrink-0">
+              <button
+                type="submit"
+                className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
+              >
+                Send to All
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setBroadcastInput("");
+                  const res = await api.broadcastShopMessage("");
+                  if (Array.isArray(res?.shops)) {
+                    setShops(res.shops);
+                    setMessageDrafts({});
+                  }
+                  showNotice("Cleared all shop messages");
+                }}
+                className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+              >
+                Clear All
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Shops List */}
+        {filteredShops.length === 0 ? (
+          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-12 text-center space-y-2">
+            <span className="material-symbols-outlined text-[36px] text-light-on-surface-variant">
+              storefront
+            </span>
+            <h2 className="font-headline text-title-md text-light-on-surface">
+              {shops.length === 0 ? "No shops generated yet" : "No shops match this filter"}
+            </h2>
+            <p className="font-body text-body-md text-light-on-surface-variant max-w-md mx-auto">
+              Use the form above to generate a Shop Name and strong password. Only generated credentials can sign in on the frontend.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredShops.map((shop) => {
+              const draft = messageDrafts[shop.id] ?? "";
+              return (
+                <article
+                  key={shop.id}
+                  className={`rounded-md border p-5 space-y-3.5 transition-colors ${
+                    shop.blocked
+                      ? "bg-light-error-container/25 border-light-error/40"
+                      : "bg-light-surface-container-lowest border-light-outline-variant"
+                  }`}
+                >
+                  {/* Top Row: Shop Name + Security Badges + Block/Delete */}
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
+                        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                          storefront
+                        </span>
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                            {shop.shopName}
+                          </h3>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                              shop.online
+                                ? "bg-success-container text-on-success-container"
+                                : "bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant"
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                shop.online ? "bg-success" : "bg-light-outline"
+                              }`}
+                            />
+                            {shop.online ? "Online" : "Offline"}
+                          </span>
+                          {shop.blocked && (
+                            <span className="px-2.5 py-0.5 rounded-full font-label text-label-sm bg-light-error-container text-on-error-container">
+                              UI Blocked
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface-variant">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                            <span className="material-symbols-outlined text-[14px] text-success">
+                              enhanced_encryption
+                            </span>
+                            <span>scrypt-32k (v{shop.passwordVersion || 1})</span>
+                          </span>
+
+                          {shop.failedLoginCount > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm">
+                              <span className="material-symbols-outlined text-[14px]">warning</span>
+                              <span>{shop.failedLoginCount} failed login attempt{shop.failedLoginCount === 1 ? "" : "s"}</span>
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleRegeneratePassword(shop)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">refresh</span>
+                            <span>New Password</span>
+                          </button>
+
+                          <span>
+                            · Last login: {formatDateTime(shop.lastLoginAt)} ({shop.loginCount || 0}x)
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleBlock(shop)}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded font-label text-label-md transition-colors cursor-pointer ${
+                          shop.blocked
+                            ? "bg-success hover:bg-success/90 text-on-success"
+                            : "bg-light-error hover:bg-light-error/90 text-light-on-error"
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          {shop.blocked ? "lock_open" : "block"}
+                        </span>
+                        <span>{shop.blocked ? "Unblock UI" : "Block UI"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteShop(shop)}
+                        title="Revoke and delete shop access"
+                        aria-label={`Delete ${shop.shopName}`}
+                        className="p-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface-variant hover:text-light-error transition-colors cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Bottom Row: UI Message Control */}
+                  <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-light-outline-variant/60">
+                    <input
+                      type="text"
+                      value={draft}
+                      onChange={(e) =>
+                        setMessageDrafts((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleSaveShopMessage(shop);
+                        }
+                      }}
+                      placeholder={`Message to show on ${shop.shopName}'s UI...`}
+                      className="flex-1 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                    />
+                    <div className="flex gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveShopMessage(shop)}
+                        className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
+                      >
+                        Show on UI
+                      </button>
+                      {shop.uiMessage && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearShopMessage(shop)}
+                          className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded bg-light-inverse-surface text-light-inverse-on-surface shadow-lg flex items-center gap-2"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            check_circle
+          </span>
+          <span className="font-body text-body-md">{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}
