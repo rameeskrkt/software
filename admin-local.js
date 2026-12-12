@@ -251,6 +251,14 @@ app.use("/api", (req, res) => {
   req.pipe(proxyReq);
 });
 
+app.get("/favicon.svg", (req, res) => {
+  const adminIcon = path.join(DIST_ADMIN_DIR, "favicon-admin.svg");
+  if (fs.existsSync(adminIcon)) {
+    return res.sendFile(adminIcon);
+  }
+  res.sendFile(path.join(DIST_ADMIN_DIR, "favicon.svg"));
+});
+
 app.get("/", (req, res) => {
   res.redirect("/admin");
 });

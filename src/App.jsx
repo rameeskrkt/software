@@ -228,6 +228,8 @@ export default function App() {
 
   useEffect(() => {
     document.title = `${activeShopName} — ${brand.tagline || "Product Catalog & Billing"}`;
+    const link = document.getElementById("app-favicon");
+    if (link) link.setAttribute("href", "/favicon.svg");
   }, [brand.tagline, activeShopName]);
 
   const handleLoginSubmit = async (e) => {

@@ -82,7 +82,10 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
   useEffect(() => {
     applyUiTheme({ surfacePreset: "warm", primaryColor: "#972B16", borderRadius: "balanced" });
-  }, []);
+    document.title = `${brandName} — Backend Control`;
+    const link = document.getElementById("app-favicon");
+    if (link) link.setAttribute("href", "/favicon-admin.svg");
+  }, [brandName]);
 
   useEffect(() => {
     let mounted = true;
