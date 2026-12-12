@@ -41,6 +41,10 @@ import { triggerFileDownload } from "./utils/export";
 import { usePwaInstall } from "./utils/pwaInstall";
 import { applyUiTheme } from "./utils/theme";
 
+const DESKTOP_EXE_URL =
+  (import.meta.env.VITE_DESKTOP_EXE_URL || "").trim() ||
+  "https://github.com/rameeskrkt/software/releases/latest/download/Folio-POS-Setup.exe";
+
 function PwaInstallHelpModal({ open, onClose, canPrompt, onPromptInstall }) {
   if (!open) return null;
   const swControlling =
@@ -51,14 +55,14 @@ function PwaInstallHelpModal({ open, onClose, canPrompt, onPromptInstall }) {
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="w-9 h-9 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[20px]">install_desktop</span>
+              <span className="material-symbols-outlined text-[20px]">download</span>
             </span>
             <div>
               <h2 className="font-headline text-title-md text-light-on-surface">
-                Install App to Windows
+                Download Windows App (.exe)
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Use Folio as a standalone desktop app (works offline)
+                Install Folio POS directly on any shop Windows PC
               </p>
             </div>
           </div>
@@ -71,33 +75,34 @@ function PwaInstallHelpModal({ open, onClose, canPrompt, onPromptInstall }) {
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
-        <div
-          className={`px-3 py-2 rounded text-body-sm flex items-center gap-2 ${
-            swControlling
-              ? "bg-success-container text-on-success-container"
-              : "bg-warning-container text-on-warning-container"
-          }`}
+
+        <a
+          href={DESKTOP_EXE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          download="Folio-POS-Setup.exe"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-lg transition-colors"
         >
-          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-            {swControlling ? "check_circle" : "sync"}
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            download
           </span>
-          <span>
-            {swControlling
-              ? "Offline cache active — ready to install from browser bar or menu."
-              : "Click Refresh once to activate offline cache & browser install prompt."}
-          </span>
+          <span>Download Folio-POS-Setup.exe</span>
+        </a>
+
+        <div className="pt-2 border-t border-light-outline-variant/60 space-y-2">
+          <p className="font-label text-label-sm text-light-on-surface-variant">
+            Or install directly from your browser:
+          </p>
+          <ol className="list-decimal list-inside space-y-1 font-body text-body-sm text-light-on-surface">
+            <li>
+              Click the <strong>Install</strong> icon in the Chrome/Edge address bar, or open menu{" "}
+              <strong>⋮</strong> → <strong>Cast, save, and share</strong> →{" "}
+              <strong>Install page as app</strong>.
+            </li>
+            <li>Offline billing &amp; scheduled payment blocks work automatically once signed in.</li>
+          </ol>
         </div>
-        <ol className="list-decimal list-inside space-y-2 font-body text-body-sm text-light-on-surface">
-          <li>
-            Click the <strong>Install</strong> icon on the right side of your Chrome or Edge address bar.
-          </li>
-          <li>
-            Or click the browser menu (<strong>⋮</strong>) → <strong>Cast, save, and share</strong> →{" "}
-            <strong>Install page as app</strong> (in Edge: <strong>Apps</strong> →{" "}
-            <strong>Install this site as an app</strong>).
-          </li>
-          <li>Confirm <strong>Install</strong> to pin the app icon to your Windows desktop &amp; Start Menu.</li>
-        </ol>
+
         <div className="flex flex-wrap justify-end gap-2 pt-1">
           {!swControlling && (
             <button
@@ -105,7 +110,7 @@ function PwaInstallHelpModal({ open, onClose, canPrompt, onPromptInstall }) {
               onClick={() => window.location.reload()}
               className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-md cursor-pointer"
             >
-              Refresh Page
+              Refresh Cache
             </button>
           )}
           {canPrompt && (
@@ -115,21 +120,17 @@ function PwaInstallHelpModal({ open, onClose, canPrompt, onPromptInstall }) {
                 onClose();
                 await onPromptInstall?.();
               }}
-              className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md cursor-pointer"
+              className="px-4 py-2 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-md cursor-pointer"
             >
-              Install Now
+              Browser Install
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            className={`px-4 py-2 rounded font-label text-label-md cursor-pointer ${
-              canPrompt
-                ? "border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface"
-                : "bg-light-primary hover:bg-light-primary-container text-light-on-primary"
-            }`}
+            className="px-4 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md cursor-pointer"
           >
-            Got it
+            Close
           </button>
         </div>
       </div>
@@ -463,17 +464,17 @@ export default function App() {
           {!pwa.installed && (
             <div className="pt-3 border-t border-light-outline-variant/60 flex items-center justify-between gap-3">
               <span className="font-body text-body-sm text-light-on-surface-variant">
-                Install for offline desktop billing
+                Windows Desktop App (.exe)
               </span>
               <button
                 type="button"
-                onClick={pwa.triggerInstall}
+                onClick={() => pwa.openModal()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer shrink-0"
               >
                 <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
-                  install_desktop
+                  download
                 </span>
-                <span>Install App</span>
+                <span>Download .exe</span>
               </button>
             </div>
           )}
@@ -604,7 +605,7 @@ export default function App() {
           syncing,
           onSyncNow: () => dispatch(syncOfflineQueueThunk({ silent: false }))
         }}
-        onInstallApp={!pwa.installed ? pwa.triggerInstall : null}
+        onInstallApp={!pwa.installed ? pwa.openModal : null}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-page-margin py-gutter-xl pb-24">

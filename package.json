@@ -13,6 +13,7 @@
     "build": "vite build",
     "build:public": "node -e \"process.env.VITE_PUBLIC_ONLY='true'; require('child_process').execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], {stdio:'inherit'})\"",
     "build:admin": "vite build --outDir dist-admin",
+    "build:exe": "node desktop/build-exe.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-admin"
   },

@@ -132,13 +132,13 @@ export const TopNav = ({
             <button
               type="button"
               onClick={onInstallApp}
-              title="Install Folio App to Windows / Device"
+              title="Download Windows .exe App or Install"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
-                install_desktop
+                download
               </span>
-              <span className="hidden sm:inline">Install App</span>
+              <span className="hidden sm:inline">Download .exe</span>
             </button>
           )}
 

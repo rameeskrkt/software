@@ -4,9 +4,15 @@ let deferredInstallPrompt =
   typeof window !== "undefined" ? window.__folioInstallPrompt || null : null;
 const listeners = new Set();
 
+export function isDesktopApp() {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.folioDesktop?.isDesktop);
+}
+
 function isStandaloneMode() {
   if (typeof window === "undefined") return false;
   return (
+    isDesktopApp() ||
     window.matchMedia?.("(display-mode: standalone)")?.matches ||
     window.navigator?.standalone === true ||
     window.__folioAppInstalled === true
@@ -108,6 +114,7 @@ export function usePwaInstall() {
     installed: state.installed,
     canPrompt: state.canPrompt,
     showHelpModal,
+    openModal: () => setShowHelpModal(true),
     closeHelpModal: () => setShowHelpModal(false),
     triggerInstall
   };

@@ -1,0 +1,58 @@
+{
+  "name": "folio-pos-desktop",
+  "version": "1.0.0",
+  "description": "Folio POS Desktop Application for Offline & Online Billing",
+  "main": "main.cjs",
+  "author": "Folio",
+  "license": "MIT",
+  "scripts": {
+    "pack": "electron-builder --dir",
+    "dist:nsis": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.folio.pos.desktop",
+    "productName": "Folio POS",
+    "directories": {
+      "output": "../dist-electron",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "assets/**/*",
+      "app-dist/**/*"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "Folio-POS-${target}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Folio POS",
+      "artifactName": "Folio-POS-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Folio-POS-Portable.${ext}"
+    }
+  }
+}

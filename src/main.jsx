@@ -55,6 +55,7 @@ function RootRouter() {
 if (
   typeof window !== "undefined" &&
   "serviceWorker" in navigator &&
+  !window.folioDesktop?.isDesktop &&
   !isBackendPath(window.location.pathname)
 ) {
   initPwaInstallListener();
