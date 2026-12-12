@@ -233,7 +233,7 @@ export default function App() {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const shopName = loginShopName.trim();
-    const password = loginPassword;
+    const password = loginPassword.trim();
     if (!shopName || !password) {
       setLoginError("Please enter both your shop name and password.");
       return;

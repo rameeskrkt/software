@@ -52,6 +52,8 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [oneTimeReveal, setOneTimeReveal] = useState(null); // { shopName, password }
+  const [revealedIds, setRevealedIds] = useState({});
+  const [persistentDb, setPersistentDb] = useState(true);
   const [messageDrafts, setMessageDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
   const [filter, setFilter] = useState("all"); // "all" | "online" | "blocked"
@@ -111,6 +113,9 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
       .then((stateData) => {
         if (!mounted) return;
         if (stateData?.brand?.name) setBrandName(stateData.brand.name);
+        if (typeof stateData?.persistentDb === "boolean") {
+          setPersistentDb(stateData.persistentDb);
+        }
         syncShopsList(stateData?.shops || []);
       })
       .catch((err) => {
@@ -126,6 +131,9 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
       (msg) => {
         if (!mounted) return;
         if (msg?.state?.brand?.name) setBrandName(msg.state.brand.name);
+        if (typeof msg?.state?.persistentDb === "boolean") {
+          setPersistentDb(msg.state.persistentDb);
+        }
         if (Array.isArray(msg?.state?.shops)) {
           syncShopsList(msg.state.shops);
         }
@@ -215,15 +223,19 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     }
   };
 
-  const handleCopyOneTime = async () => {
-    if (!oneTimeReveal) return;
-    const text = `Shop Name: ${oneTimeReveal.shopName}\nPassword: ${oneTimeReveal.password}`;
+  const handleCopyCredentials = async (shopName, password) => {
+    const text = `Shop Name: ${shopName}\nPassword: ${password}`;
     try {
       await navigator.clipboard.writeText(text);
-      showNotice(`Copied credentials for ${oneTimeReveal.shopName}`);
+      showNotice(`Copied credentials for ${shopName}`);
     } catch {
       showNotice("Copy failed — select and copy manually");
     }
+  };
+
+  const handleCopyOneTime = () => {
+    if (!oneTimeReveal) return;
+    handleCopyCredentials(oneTimeReveal.shopName, oneTimeReveal.password);
   };
 
   const handleRegeneratePassword = async (shop) => {
@@ -483,6 +495,15 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             Passwords are encrypted with salted <code className="font-mono text-mono-sm">scrypt</code> hashes and protected by brute-force lockout &amp; signed <code className="font-mono text-mono-sm">HttpOnly</code> sessions.
           </p>
         </section>
+
+        {!persistentDb && (
+          <div className="p-3.5 rounded-md bg-warning-container border border-warning/30 text-on-warning-container text-body-sm flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">warning</span>
+            <div>
+              <strong>Temporary File Storage Active:</strong> Set <code className="font-mono">DATABASE_URL</code> (PostgreSQL) in your server environment so generated shops &amp; passwords never reset when the server sleeps or redeploys.
+            </div>
+          </div>
+        )}
 
         {/* Generate Shop & Strong Password Card */}
         <form
@@ -750,12 +771,48 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface-variant">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">
-                            <span className="material-symbols-outlined text-[14px] text-success">
-                              enhanced_encryption
+                          {shop.password ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface">
+                                <span>
+                                  PW: {revealedIds[shop.id] ? shop.password : "••••••••••••••••"}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRevealedIds((prev) => ({
+                                      ...prev,
+                                      [shop.id]: !prev[shop.id]
+                                    }))
+                                  }
+                                  title={revealedIds[shop.id] ? "Hide password" : "Show password"}
+                                  className="text-light-on-surface-variant hover:text-light-primary cursor-pointer flex items-center"
+                                >
+                                  <span className="material-symbols-outlined text-[15px]">
+                                    {revealedIds[shop.id] ? "visibility_off" : "visibility"}
+                                  </span>
+                                </button>
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() => handleCopyCredentials(shop.shopName, shop.password)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[14px]">
+                                  content_copy
+                                </span>
+                                <span>Copy</span>
+                              </button>
+                            </>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">
+                              <span className="material-symbols-outlined text-[14px] text-success">
+                                enhanced_encryption
+                              </span>
+                              <span>scrypt-32k (v{shop.passwordVersion || 1})</span>
                             </span>
-                            <span>scrypt-32k (v{shop.passwordVersion || 1})</span>
-                          </span>
+                          )}
 
                           {shop.failedLoginCount > 0 && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm">

@@ -5,16 +5,24 @@ function apiUrl(path) {
 }
 
 async function request(url, options = {}) {
-  const res = await fetch(apiUrl(url), {
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(options.headers || {})
-    },
-    ...options
-  });
+  let res;
+  try {
+    res = await fetch(apiUrl(url), {
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      },
+      ...options
+    });
+  } catch {
+    throw new Error("Server is waking up or unreachable. Please wait 30 seconds and try again.");
+  }
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+    let message =
+      res.status >= 502 && res.status <= 504
+        ? "Server is waking up. Please wait 30 seconds and try again."
+        : `Request failed (${res.status})`;
     try {
       const data = await res.json();
       if (data?.error) message = data.error;

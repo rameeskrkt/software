@@ -3,6 +3,7 @@ import crypto from "crypto";
 import express from "express";
 import fs from "fs";
 import path from "path";
+import pg from "pg";
 import { fileURLToPath } from "url";
 import {
   INITIAL_DRAFT_ITEMS,
@@ -21,6 +22,7 @@ const DB_PATH = path.join(DATA_DIR, "db.json");
 const DIST_DIR = path.join(__dirname, "dist");
 const PUBLIC_ONLY = process.env.PUBLIC_ONLY === "true";
 const ADMIN_API_KEY = String(process.env.ADMIN_API_KEY || "").trim();
+const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || "")
   .split(",")
   .map((s) => s.trim())
@@ -152,6 +154,32 @@ function validateStrongPassword(pw, shopName = "") {
     return "Password is too predictable. Avoid common words or repeated characters.";
   }
   return null;
+}
+
+const ENC_KEY = crypto.createHash("sha256").update(`enc:${SESSION_SECRET}`).digest();
+
+function encryptSecret(plainText) {
+  if (!plainText) return "";
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", ENC_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(String(plainText), "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+}
+
+function decryptSecret(payload) {
+  if (!payload || typeof payload !== "string") return "";
+  const parts = payload.split(":");
+  if (parts.length !== 3) return "";
+  try {
+    const [ivHex, tagHex, dataHex] = parts;
+    const decipher = crypto.createDecipheriv("aes-256-gcm", ENC_KEY, Buffer.from(ivHex, "hex"));
+    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+    const dec = Buffer.concat([decipher.update(Buffer.from(dataHex, "hex")), decipher.final()]);
+    return dec.toString("utf8");
+  } catch {
+    return "";
+  }
 }
 
 function verifyAdminPassword(candidate) {
@@ -357,12 +385,17 @@ function ensureDataDir() {
 }
 
 function sanitizeLoadedShops(rawShops) {
-  if (!Array.isArray(rawShops)) return [];
+  if (!Array.isArray(rawShops)) return { clean: [], migrated: false };
   let migrated = false;
   const clean = rawShops.map((s) => {
     let passwordHash = s.passwordHash;
+    let passwordEnc = s.passwordEnc || "";
     if (!passwordHash && s.password) {
       passwordHash = hashPassword(s.password);
+      migrated = true;
+    }
+    if (!passwordEnc && s.password) {
+      passwordEnc = encryptSecret(s.password);
       migrated = true;
     }
     if (s.password !== undefined) migrated = true;
@@ -370,10 +403,12 @@ function sanitizeLoadedShops(rawShops) {
       id: s.id,
       shopName: s.shopName,
       passwordHash,
+      passwordEnc,
       passwordVersion: s.passwordVersion || 1,
       createdAt: s.createdAt || new Date().toISOString(),
       lastLoginAt: s.lastLoginAt || null,
       loginCount: s.loginCount || 0,
+      failedLoginCount: s.failedLoginCount || 0,
       uiMessage: s.uiMessage || "",
       blocked: Boolean(s.blocked),
       blockedReason: s.blockedReason || ""
@@ -382,7 +417,54 @@ function sanitizeLoadedShops(rawShops) {
   return { clean, migrated };
 }
 
-function loadDatabase() {
+function hydrateParsedDb(parsed) {
+  const { clean: shops, migrated } = sanitizeLoadedShops(parsed?.shops);
+  const loaded = {
+    version: 2,
+    updatedAt: parsed?.updatedAt || new Date().toISOString(),
+    products: Array.isArray(parsed?.products) ? parsed.products : structuredClone(INITIAL_PRODUCTS),
+    invoices: Array.isArray(parsed?.invoices) ? parsed.invoices : structuredClone(INITIAL_INVOICES),
+    draftItems: Array.isArray(parsed?.draftItems)
+      ? parsed.draftItems
+      : structuredClone(INITIAL_DRAFT_ITEMS),
+    brand: { ...DEFAULT_BRAND, ...(parsed?.brand || {}) },
+    gstSettings: { ...DEFAULT_GST, ...(parsed?.gstSettings || {}) },
+    uiConfig: deepMergeUiConfig(parsed?.uiConfig),
+    shops,
+    activityLog: Array.isArray(parsed?.activityLog) ? parsed.activityLog.slice(0, 100) : []
+  };
+  return { loaded, migrated };
+}
+
+let pgPool = null;
+let saveQueue = Promise.resolve();
+
+function saveDatabase(nextState) {
+  try {
+    ensureDataDir();
+    const tmpPath = `${DB_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(nextState, null, 2), "utf-8");
+    fs.renameSync(tmpPath, DB_PATH);
+  } catch (err) {
+    console.error("Local file save warning:", err.message);
+  }
+
+  if (pgPool) {
+    const snapshot = JSON.stringify(nextState);
+    saveQueue = saveQueue
+      .then(() =>
+        pgPool.query(
+          "INSERT INTO folio_state (id, data, updated_at) VALUES ('main', $1::jsonb, NOW()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()",
+          [snapshot]
+        )
+      )
+      .catch((err) => {
+        console.error("PostgreSQL save error:", err);
+      });
+  }
+}
+
+function loadLocalDatabase() {
   ensureDataDir();
   if (!fs.existsSync(DB_PATH)) {
     const initial = createDefaultState();
@@ -392,19 +474,7 @@ function loadDatabase() {
   try {
     const raw = fs.readFileSync(DB_PATH, "utf-8");
     const parsed = JSON.parse(raw);
-    const { clean: shops, migrated } = sanitizeLoadedShops(parsed.shops);
-    const loaded = {
-      version: 2,
-      updatedAt: parsed.updatedAt || new Date().toISOString(),
-      products: Array.isArray(parsed.products) ? parsed.products : structuredClone(INITIAL_PRODUCTS),
-      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : structuredClone(INITIAL_INVOICES),
-      draftItems: Array.isArray(parsed.draftItems) ? parsed.draftItems : structuredClone(INITIAL_DRAFT_ITEMS),
-      brand: { ...DEFAULT_BRAND, ...(parsed.brand || {}) },
-      gstSettings: { ...DEFAULT_GST, ...(parsed.gstSettings || {}) },
-      uiConfig: deepMergeUiConfig(parsed.uiConfig),
-      shops,
-      activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog.slice(0, 100) : []
-    };
+    const { loaded, migrated } = hydrateParsedDb(parsed);
     if (migrated) saveDatabase(loaded);
     return loaded;
   } catch (err) {
@@ -415,14 +485,39 @@ function loadDatabase() {
   }
 }
 
-function saveDatabase(nextState) {
-  ensureDataDir();
-  const tmpPath = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(nextState, null, 2), "utf-8");
-  fs.renameSync(tmpPath, DB_PATH);
+let db = createDefaultState();
+
+async function initDatabase() {
+  if (DATABASE_URL) {
+    pgPool = new pg.Pool({
+      connectionString: DATABASE_URL,
+      ssl:
+        DATABASE_URL.includes("localhost") || DATABASE_URL.includes("127.0.0.1")
+          ? false
+          : { rejectUnauthorized: false }
+    });
+    await pgPool.query(
+      "CREATE TABLE IF NOT EXISTS folio_state (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
+    );
+    const res = await pgPool.query("SELECT data FROM folio_state WHERE id = 'main'");
+    if (res.rows.length > 0 && res.rows[0].data) {
+      const { loaded, migrated } = hydrateParsedDb(res.rows[0].data);
+      db = loaded;
+      if (migrated) saveDatabase(db);
+      console.log("Loaded persistent state from PostgreSQL (DATABASE_URL).");
+    } else {
+      db = loadLocalDatabase();
+      await pgPool.query(
+        "INSERT INTO folio_state (id, data, updated_at) VALUES ('main', $1::jsonb, NOW()) ON CONFLICT (id) DO NOTHING",
+        [JSON.stringify(db)]
+      );
+      console.log("Initialized PostgreSQL folio_state with default seed data.");
+    }
+  } else {
+    db = loadLocalDatabase();
+  }
 }
 
-let db = loadDatabase();
 const sseClients = new Map(); // res -> { role: "admin" | "shop", shopId: string | null, pv: number | null }
 
 function getOnlineShopIds() {
@@ -450,16 +545,27 @@ function toPublicShop(shop, onlineIds = getOnlineShopIds()) {
   };
 }
 
-function getHydratedShops() {
+function toAdminShop(shop, onlineIds = getOnlineShopIds()) {
+  if (!shop) return null;
+  return {
+    ...toPublicShop(shop, onlineIds),
+    password: decryptSecret(shop.passwordEnc)
+  };
+}
+
+function getHydratedShops({ includePasswords = false } = {}) {
   const onlineIds = getOnlineShopIds();
-  return (db.shops || []).map((s) => toPublicShop(s, onlineIds));
+  return (db.shops || []).map((s) =>
+    includePasswords ? toAdminShop(s, onlineIds) : toPublicShop(s, onlineIds)
+  );
 }
 
 function getAdminStatePayload() {
   const { shops: _omit, ...rest } = db;
   return {
     ...rest,
-    shops: getHydratedShops(),
+    shops: getHydratedShops({ includePasswords: true }),
+    persistentDb: Boolean(pgPool),
     clientsCount: sseClients.size
   };
 }
@@ -704,7 +810,7 @@ app.get("/api/auth/session", (req, res) => {
 
 app.post("/api/auth/login", (req, res) => {
   const shopName = String(req.body?.shopName || "").trim();
-  const password = String(req.body?.password || "");
+  const password = String(req.body?.password || "").trim();
   if (!shopName || !password) {
     return res.status(400).json({ error: "Shop name and password are required." });
   }
@@ -850,7 +956,7 @@ app.get("/api/events", (req, res) => {
 
 // Admin-Only Shop Management Endpoints
 app.get("/api/shops", requireAdmin, (req, res) => {
-  res.json(getHydratedShops());
+  res.json(getHydratedShops({ includePasswords: true }));
 });
 
 app.post("/api/shops", requireAdmin, (req, res) => {
@@ -878,10 +984,12 @@ app.post("/api/shops", requireAdmin, (req, res) => {
     id,
     shopName,
     passwordHash: hashPassword(plainPassword),
+    passwordEnc: encryptSecret(plainPassword),
     passwordVersion: 1,
     createdAt: new Date().toISOString(),
     lastLoginAt: null,
     loginCount: 0,
+    failedLoginCount: 0,
     uiMessage: "",
     blocked: false,
     blockedReason: ""
@@ -892,8 +1000,8 @@ app.post("/api/shops", requireAdmin, (req, res) => {
   res.status(201).json({
     ok: true,
     oneTimePassword: plainPassword,
-    shop: toPublicShop(newShop),
-    shops: getHydratedShops()
+    shop: toAdminShop(newShop),
+    shops: getHydratedShops({ includePasswords: true })
   });
 });
 
@@ -916,16 +1024,19 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
 
   let oneTimePassword = null;
   let passwordHash = target.passwordHash;
+  let passwordEnc = target.passwordEnc || "";
   let passwordVersion = target.passwordVersion || 1;
   if (regenerate || customPassword) {
     oneTimePassword = customPassword || generateStrongPassword(16);
     passwordHash = hashPassword(oneTimePassword);
+    passwordEnc = encryptSecret(oneTimePassword);
     passwordVersion += 1;
   }
 
   const next = {
     ...target,
     passwordHash,
+    passwordEnc,
     passwordVersion,
     uiMessage: req.body?.uiMessage !== undefined ? String(req.body.uiMessage) : target.uiMessage,
     blocked: req.body?.blocked !== undefined ? Boolean(req.body.blocked) : target.blocked,
@@ -951,8 +1062,8 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
   res.json({
     ok: true,
     oneTimePassword,
-    shop: toPublicShop(next),
-    shops: getHydratedShops()
+    shop: toAdminShop(next),
+    shops: getHydratedShops({ includePasswords: true })
   });
 });
 
@@ -963,7 +1074,7 @@ app.post("/api/shops/broadcast", requireAdmin, (req, res) => {
     "backend-website",
     uiMessage ? `Broadcasted UI message to all shops: "${uiMessage}"` : "Cleared UI message for all shops"
   );
-  res.json({ ok: true, shops: getHydratedShops() });
+  res.json({ ok: true, shops: getHydratedShops({ includePasswords: true }) });
 });
 
 app.delete("/api/shops/:id", requireAdmin, (req, res) => {
@@ -974,7 +1085,7 @@ app.delete("/api/shops/:id", requireAdmin, (req, res) => {
   }
   db.shops = (db.shops || []).filter((s) => s.id !== shopId);
   commitAndBroadcast("backend-website", `Revoked shop access: ${target.shopName}`);
-  res.json({ ok: true, shops: getHydratedShops() });
+  res.json({ ok: true, shops: getHydratedShops({ includePasswords: true }) });
 });
 
 // UI Config Controls (Admin only)
@@ -1299,7 +1410,18 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Folio Backend Server listening at http://localhost:${PORT}`);
-  console.log(`Database file: ${DB_PATH}`);
-});
+initDatabase()
+  .then(() => {
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Folio Backend Server listening at http://localhost:${PORT}`);
+      console.log(
+        DATABASE_URL
+          ? "Storage: PostgreSQL (DATABASE_URL)"
+          : `Storage: Local file (${DB_PATH})`
+      );
+    });
+  })
+  .catch((err) => {
+    console.error("Failed to initialize database:", err);
+    process.exit(1);
+  });
