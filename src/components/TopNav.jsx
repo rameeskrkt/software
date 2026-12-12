@@ -41,6 +41,7 @@ export const TopNav = ({
     return () => window.clearInterval(timer);
   }, []);
   const formattedDate = clockNow.toLocaleDateString("en-IN", {
+    weekday: "short",
     day: "2-digit",
     month: "short",
     year: "numeric"
@@ -105,13 +106,13 @@ export const TopNav = ({
     e.target.value = "";
   };
   return <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
-      <div className="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-lg">
-        <div className="flex items-center gap-6 min-w-0">
+      <div className="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-4 lg:gap-5 min-w-0">
           <button
     type="button"
     onClick={openModal}
     title="Click to customize logo and brand name"
-    className="flex items-center gap-2.5 px-1.5 py-1 -ml-1.5 rounded hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer"
+    className="flex items-center gap-2.5 px-1.5 py-1 -ml-1.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer"
   >
             {brand?.logoImage ? <img
     src={brand.logoImage}
@@ -125,9 +126,9 @@ export const TopNav = ({
             <span className="font-headline text-title-lg text-light-on-surface">{brand?.name || "Folio"}</span>
           </button>
 
-          <span className="hidden md:block h-6 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
+          <span className="hidden md:block h-5 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
 
-          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-gutter-sm">
+          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1">
             {visibleNavItems.map((item) => {
     const isActive = activeTab === item.id;
     return <button
@@ -135,7 +136,7 @@ export const TopNav = ({
       type="button"
       onClick={() => onSelectTab(item.id)}
       aria-current={isActive ? "page" : void 0}
-      className={`px-3 py-1.5 rounded transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${isActive ? "bg-light-surface-container-low text-light-primary" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
+      className={`h-9 px-3 rounded-md inline-flex items-center transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${isActive ? "bg-light-surface-container-low text-light-primary font-semibold" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
     >
                   <span className="font-label text-label-lg">{item.label}</span>
                 </button>;
@@ -143,17 +144,17 @@ export const TopNav = ({
           </nav>
         </div>
 
-        <div className="flex items-center gap-gutter-sm shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <div
             title={clockNow.toLocaleString()}
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm tabular-nums whitespace-nowrap shrink-0"
+            className="hidden lg:flex flex-col items-end justify-center leading-tight pr-2.5 border-r border-light-outline-variant/70 select-none shrink-0"
           >
-            <span className="material-symbols-outlined text-[15px] text-light-primary shrink-0" aria-hidden="true">
-              schedule
+            <span className="font-headline text-[13px] font-semibold tracking-tight text-light-on-surface tabular-nums whitespace-nowrap">
+              {formattedTime}
             </span>
-            <span>{formattedDate}</span>
-            <span className="text-light-outline-variant" aria-hidden="true">·</span>
-            <span>{formattedTime}</span>
+            <span className="font-label text-[11px] text-light-on-surface-variant whitespace-nowrap">
+              {formattedDate}
+            </span>
           </div>
 
           {onInstallApp && (
@@ -161,7 +162,7 @@ export const TopNav = ({
               type="button"
               onClick={onInstallApp}
               title="Download Windows .exe App or Install"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
                 download
@@ -170,79 +171,88 @@ export const TopNav = ({
             </button>
           )}
 
-          {currentUser && syncStatus && (
-            <button
-              type="button"
-              onClick={() => {
-                if (syncStatus.isOnline && syncStatus.pendingSyncCount > 0 && !syncStatus.syncing) {
-                  syncStatus.onSyncNow?.();
-                }
-              }}
-              title={
-                syncStatus.syncing
-                  ? "Syncing offline changes..."
-                  : !syncStatus.isOnline
-                    ? "Offline mode: bills save locally and auto-sync when online"
-                    : syncStatus.pendingSyncCount > 0
-                      ? "Click to sync pending offline changes now"
-                      : "Connected and synced"
-              }
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-label text-label-sm transition-colors ${
-                syncStatus.syncing
-                  ? "border-light-primary/40 bg-light-primary/10 text-light-primary"
-                  : !syncStatus.isOnline
-                    ? "border-warning/40 bg-warning-container text-on-warning-container"
-                    : syncStatus.pendingSyncCount > 0
-                      ? "border-light-primary/40 bg-light-primary/10 text-light-primary cursor-pointer hover:bg-light-primary/20"
-                      : "border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant"
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  syncStatus.syncing
-                    ? "bg-light-primary animate-pulse"
-                    : !syncStatus.isOnline
-                      ? "bg-warning"
-                      : syncStatus.pendingSyncCount > 0
-                        ? "bg-light-primary"
-                        : "bg-success"
-                }`}
-              />
-              <span>
-                {syncStatus.syncing
-                  ? "Syncing..."
-                  : !syncStatus.isOnline
-                    ? syncStatus.pendingSyncCount > 0
-                      ? `Offline · ${syncStatus.pendingSyncCount} pending`
-                      : "Offline"
-                    : syncStatus.pendingSyncCount > 0
-                      ? `Sync ${syncStatus.pendingSyncCount}`
-                      : "Online"}
-              </span>
-            </button>
-          )}
+          {currentUser && (
+            <div className="inline-flex items-center h-9 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface overflow-hidden shrink-0">
+              {syncStatus && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (syncStatus.isOnline && syncStatus.pendingSyncCount > 0 && !syncStatus.syncing) {
+                      syncStatus.onSyncNow?.();
+                    }
+                  }}
+                  title={
+                    syncStatus.syncing
+                      ? "Syncing offline changes..."
+                      : !syncStatus.isOnline
+                        ? "Offline mode: bills save locally and auto-sync when online"
+                        : syncStatus.pendingSyncCount > 0
+                          ? "Click to sync pending offline changes now"
+                          : "Connected and synced"
+                  }
+                  className={`inline-flex items-center gap-1.5 h-full px-2.5 font-label text-label-sm transition-colors ${
+                    syncStatus.syncing
+                      ? "bg-light-primary/10 text-light-primary"
+                      : !syncStatus.isOnline
+                        ? "bg-warning-container text-on-warning-container"
+                        : syncStatus.pendingSyncCount > 0
+                          ? "bg-light-primary/10 text-light-primary cursor-pointer hover:bg-light-primary/20"
+                          : "text-light-on-surface-variant"
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      syncStatus.syncing
+                        ? "bg-light-primary animate-pulse"
+                        : !syncStatus.isOnline
+                          ? "bg-warning"
+                          : syncStatus.pendingSyncCount > 0
+                            ? "bg-light-primary"
+                            : "bg-success"
+                    }`}
+                  />
+                  <span>
+                    {syncStatus.syncing
+                      ? "Syncing..."
+                      : !syncStatus.isOnline
+                        ? syncStatus.pendingSyncCount > 0
+                          ? `Offline · ${syncStatus.pendingSyncCount}`
+                          : "Offline"
+                        : syncStatus.pendingSyncCount > 0
+                          ? `Sync ${syncStatus.pendingSyncCount}`
+                          : "Online"}
+                  </span>
+                </button>
+              )}
 
-          {currentUser && <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
-            <span className="material-symbols-outlined text-[15px] text-light-primary shrink-0" aria-hidden="true">
-              storefront
-            </span>
-            <span className="font-label text-label-sm truncate max-w-[140px]">
-              {currentUser.shopName}
-            </span>
-            {onLogout && <button
-              type="button"
-              onClick={onLogout}
-              title="Sign out"
-              className="text-light-on-surface-variant hover:text-light-error cursor-pointer flex items-center"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">logout</span>
-            </button>}
-          </div>}
+              {syncStatus && (
+                <span className="h-4 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
+              )}
+
+              <span className="inline-flex items-center gap-1.5 px-2.5 font-label text-label-sm max-w-[130px]">
+                <span className="truncate">{currentUser.shopName}</span>
+              </span>
+
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="inline-flex items-center justify-center h-full px-2 border-l border-light-outline-variant/70 text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container/30 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    logout
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
 
           {showPrimaryAction && !readOnlyMode && <button
     type="button"
     onClick={onPrimaryAction}
-    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+    className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
   >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               add
