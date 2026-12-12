@@ -608,7 +608,7 @@ export default function App() {
         onInstallApp={!pwa.installed ? pwa.openModal : null}
       />
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-page-margin py-gutter-xl pb-24">
+      <main className="flex-1 w-full px-3 sm:px-5 py-gutter-xl pb-24">
         {activeTab === "catalog" && (
           <ProductCatalogView
             products={products}

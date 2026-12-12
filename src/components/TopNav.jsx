@@ -106,7 +106,7 @@ export const TopNav = ({
     e.target.value = "";
   };
   return <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
-      <div className="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-4">
+      <div className="w-full px-3 sm:px-5 h-16 flex items-center justify-between gap-4">
         <div className="flex items-center gap-4 lg:gap-5 min-w-0">
           <button
     type="button"
@@ -269,7 +269,7 @@ export const TopNav = ({
   }
       <nav
     aria-label="Mobile navigation"
-    className="flex md:hidden items-center gap-1 px-page-margin pb-2.5 overflow-x-auto border-t border-light-outline-variant/50 pt-2"
+    className="flex md:hidden items-center gap-1 px-3 sm:px-5 pb-2.5 overflow-x-auto border-t border-light-outline-variant/50 pt-2"
   >
         {visibleNavItems.map((item) => {
     const isActive = activeTab === item.id;
