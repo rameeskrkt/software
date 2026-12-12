@@ -51,6 +51,16 @@ function RootRouter() {
   return <App />;
 }
 
+if (
+  typeof window !== "undefined" &&
+  "serviceWorker" in navigator &&
+  !isBackendPath(window.location.pathname)
+) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
 createRoot(document.getElementById("root")).render(
   <Provider store={store}>
     <RootRouter />

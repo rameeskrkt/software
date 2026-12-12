@@ -9,7 +9,6 @@ import { ProductInspectorDrawer } from "./components/ProductInspectorDrawer";
 import { TopNav } from "./components/TopNav";
 import {
   adjustStockThunk,
-  applyServerState,
   bulkPriceAdjustThunk,
   checkShopSession,
   clearToast,
@@ -18,14 +17,19 @@ import {
   fetchStorefrontState,
   generateInvoiceThunk,
   importBackupThunk,
+  isShopBlockedEffective,
   loginShopThunk,
   logoutShopThunk,
+  receiveSseStateThunk,
   saveDraftThunk,
   saveProductThunk,
   sessionExpired,
   setActiveTab,
   setSelectedInvoiceId,
+  setSyncState,
   setToast,
+  syncOfflineQueueThunk,
+  tickEffectiveClockThunk,
   toggleInvoiceStatusThunk,
   updateBrandThunk,
   updateGstThunk,
@@ -50,6 +54,10 @@ export default function App() {
     currentUser,
     loginError,
     loginBusy,
+    isOnline,
+    pendingSyncCount,
+    syncing,
+    effectiveNow,
     activeTab,
     products,
     invoices,
@@ -100,6 +108,42 @@ export default function App() {
     dispatch(checkShopSession());
   }, [dispatch]);
 
+  // Monitor network online/offline status & auto-sync offline queue
+  useEffect(() => {
+    const handleOnline = () => {
+      dispatch(setSyncState({ isOnline: true, offlineMode: false }));
+      if (currentUser?.id) {
+        dispatch(syncOfflineQueueThunk({ silent: false }));
+        dispatch(fetchStorefrontState());
+      }
+    };
+    const handleOffline = () => {
+      dispatch(setSyncState({ isOnline: false, offlineMode: true }));
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [currentUser?.id, dispatch]);
+
+  // Live monotonic clock check for offline scheduled payment blocks
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    dispatch(tickEffectiveClockThunk());
+    const timer = window.setInterval(() => {
+      dispatch(tickEffectiveClockThunk());
+    }, 5000);
+    const onFocus = () => dispatch(tickEffectiveClockThunk());
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [currentUser?.id, dispatch]);
+
   // Load authenticated storefront state + subscribe to live SSE stream
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -112,10 +156,17 @@ export default function App() {
           return;
         }
         if (msg?.state) {
-          dispatch(applyServerState(msg.state));
+          dispatch(receiveSseStateThunk(msg.state));
         }
       },
-      undefined,
+      (isConnected) => {
+        if (isConnected) {
+          dispatch(setSyncState({ isOnline: true, offlineMode: false }));
+          dispatch(syncOfflineQueueThunk({ silent: true }));
+        } else if (typeof navigator !== "undefined" && !navigator.onLine) {
+          dispatch(setSyncState({ isOnline: false, offlineMode: true }));
+        }
+      },
       { scope: "shop" }
     );
 
@@ -315,8 +366,8 @@ export default function App() {
     );
   }
 
-  // 2. Per-Shop UI Block Screen (Reconnection Payment QR Scanner)
-  if (currentUser?.blocked) {
+  // 2. Per-Shop UI Block Screen (Immediate or Scheduled Offline/Online Reconnection Payment QR Scanner)
+  if (isShopBlockedEffective(currentUser, effectiveNow)) {
     return (
       <div className="min-h-screen bg-light-surface text-light-on-surface flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-7 text-center space-y-4 shadow-sm">
@@ -348,6 +399,17 @@ export default function App() {
           <div className="text-body-sm text-light-on-surface-variant pt-1">
             Shop: <span className="font-semibold text-light-on-surface">{currentUser.shopName}</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => dispatch(fetchStorefrontState())}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              sync
+            </span>
+            <span>Check Payment Status</span>
+          </button>
         </div>
       </div>
     );
@@ -414,6 +476,12 @@ export default function App() {
         readOnlyMode={false}
         currentUser={currentUser}
         onLogout={handleLogout}
+        syncStatus={{
+          isOnline,
+          pendingSyncCount,
+          syncing,
+          onSyncNow: () => dispatch(syncOfflineQueueThunk({ silent: false }))
+        }}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-page-margin py-gutter-xl pb-24">

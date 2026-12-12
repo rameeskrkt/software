@@ -528,6 +528,16 @@ function getOnlineShopIds() {
   return online;
 }
 
+function isShopBlockedNow(shop) {
+  if (!shop) return false;
+  if (shop.blocked) return true;
+  if (shop.paymentBlockAt) {
+    const ts = Date.parse(shop.paymentBlockAt);
+    if (Number.isFinite(ts) && Date.now() >= ts) return true;
+  }
+  return false;
+}
+
 function toPublicShop(shop, onlineIds = getOnlineShopIds()) {
   if (!shop) return null;
   return {
@@ -538,7 +548,9 @@ function toPublicShop(shop, onlineIds = getOnlineShopIds()) {
     loginCount: shop.loginCount || 0,
     failedLoginCount: shop.failedLoginCount || 0,
     uiMessage: shop.uiMessage || "",
-    blocked: Boolean(shop.blocked),
+    blocked: isShopBlockedNow(shop),
+    manualBlocked: Boolean(shop.blocked),
+    paymentBlockAt: shop.paymentBlockAt || null,
     blockedReason: shop.blockedReason || "",
     passwordVersion: shop.passwordVersion || 1,
     online: onlineIds.has(shop.id)
@@ -579,7 +591,8 @@ function getShopStatePayload(shopId) {
     brand: db.brand,
     gstSettings: db.gstSettings,
     uiConfig: db.uiConfig,
-    myShop: toPublicShop(shop)
+    myShop: toPublicShop(shop),
+    serverTime: Date.now()
   };
 }
 
@@ -719,7 +732,7 @@ function requireAuthenticated(req, res, next) {
 
 function requireWriteAccess(req, res, next) {
   requireAuthenticated(req, res, () => {
-    if (req.auth.role === "shop" && req.auth.shop.blocked) {
+    if (req.auth.role === "shop" && isShopBlockedNow(req.auth.shop)) {
       return res.status(403).json({
         error: req.auth.shop.uiMessage || req.auth.shop.blockedReason || "Your shop access is blocked."
       });
@@ -804,7 +817,8 @@ app.get("/api/auth/session", (req, res) => {
   }
   res.json({
     authenticated: true,
-    user: toPublicShop(shopSession.shop)
+    user: toPublicShop(shopSession.shop),
+    serverTime: Date.now()
   });
 });
 
@@ -992,6 +1006,7 @@ app.post("/api/shops", requireAdmin, (req, res) => {
     failedLoginCount: 0,
     uiMessage: "",
     blocked: false,
+    paymentBlockAt: null,
     blockedReason: ""
   };
   db.shops = [newShop, ...(db.shops || [])];
@@ -1033,6 +1048,25 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
     passwordVersion += 1;
   }
 
+  let paymentBlockAt = target.paymentBlockAt || null;
+  if (req.body?.paymentBlockAt !== undefined) {
+    const rawSchedule = String(req.body.paymentBlockAt || "").trim();
+    if (!rawSchedule) {
+      paymentBlockAt = null;
+    } else {
+      const parsedTs = Date.parse(rawSchedule);
+      if (!Number.isFinite(parsedTs)) {
+        return res.status(400).json({ error: "Invalid payment block date/time." });
+      }
+      paymentBlockAt = new Date(parsedTs).toISOString();
+    }
+  } else if (req.body?.blocked === false && paymentBlockAt) {
+    const parsedTs = Date.parse(paymentBlockAt);
+    if (Number.isFinite(parsedTs) && Date.now() >= parsedTs) {
+      paymentBlockAt = null;
+    }
+  }
+
   const next = {
     ...target,
     passwordHash,
@@ -1040,6 +1074,7 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
     passwordVersion,
     uiMessage: req.body?.uiMessage !== undefined ? String(req.body.uiMessage) : target.uiMessage,
     blocked: req.body?.blocked !== undefined ? Boolean(req.body.blocked) : target.blocked,
+    paymentBlockAt,
     blockedReason:
       req.body?.blockedReason !== undefined ? String(req.body.blockedReason) : target.blockedReason
   };
@@ -1049,6 +1084,13 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
   if (oneTimePassword) actions.push(`Regenerated password for ${next.shopName}`);
   if (req.body?.blocked !== undefined) {
     actions.push(next.blocked ? `Blocked UI for ${next.shopName}` : `Unblocked UI for ${next.shopName}`);
+  }
+  if (req.body?.paymentBlockAt !== undefined) {
+    actions.push(
+      next.paymentBlockAt
+        ? `Scheduled payment block for ${next.shopName} at ${next.paymentBlockAt}`
+        : `Cleared payment block schedule for ${next.shopName}`
+    );
   }
   if (req.body?.uiMessage !== undefined) {
     actions.push(
@@ -1156,6 +1198,12 @@ app.post("/api/products", requireWriteAccess, (req, res) => {
   if (!entry?.name) {
     return res.status(400).json({ error: "Product name is required" });
   }
+  if (entry.id !== undefined) {
+    const existing = db.products.find((p) => Number(p.id) === Number(entry.id));
+    if (existing) {
+      return res.status(200).json({ ok: true, product: existing });
+    }
+  }
   const newProduct = {
     id: entry.id || Date.now(),
     name: String(entry.name).trim(),
@@ -1251,8 +1299,18 @@ app.get("/api/invoices", requireAuthenticated, (req, res) => {
 });
 
 app.post("/api/invoices", requireWriteAccess, (req, res) => {
-  const { customer, phone, discountPct = 0, paymentMethod = "Cash", items } = req.body || {};
+  const { customer, phone, discountPct = 0, paymentMethod = "Cash", items, clientId } = req.body || {};
   const invoiceItems = Array.isArray(items) ? items : db.draftItems;
+  const safeClientId =
+    typeof clientId === "string" && /^INV-\d{4}-\d{3,6}$/.test(clientId.trim())
+      ? clientId.trim()
+      : null;
+  if (safeClientId) {
+    const duplicate = db.invoices.find((inv) => inv.id === safeClientId);
+    if (duplicate) {
+      return res.status(200).json({ ok: true, invoice: duplicate });
+    }
+  }
   const nums = db.invoices
     .map((inv) => {
       const match = String(inv.id).match(/(\d+)$/);
@@ -1260,7 +1318,7 @@ app.post("/api/invoices", requireWriteAccess, (req, res) => {
     })
     .filter((n) => !Number.isNaN(n));
   const maxNum = nums.length > 0 ? Math.max(...nums) : 41;
-  const newId = `INV-2026-${String(maxNum + 1).padStart(3, "0")}`;
+  const newId = safeClientId || `INV-2026-${String(maxNum + 1).padStart(3, "0")}`;
   const today = new Date();
   const due = new Date(today.getTime() + 14 * 24 * 60 * 60 * 1000);
   const formatOpts = { month: "short", day: "2-digit", year: "numeric" };

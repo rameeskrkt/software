@@ -1,5 +1,16 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import { api } from "../utils/api";
+import {
+  advanceHighWaterClock,
+  clearOfflineSession,
+  countPendingMutations,
+  enqueueMutation,
+  getMonotonicClientNow,
+  getPendingMutations,
+  loadActiveOfflineSession,
+  removePendingMutation,
+  saveShopSnapshot
+} from "../utils/offlineStore";
 
 const DEFAULT_BRAND = {
   name: "Folio",
@@ -50,6 +61,12 @@ const initialState = {
   currentUser: null,
   loginError: "",
   loginBusy: false,
+  isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+  offlineMode: false,
+  pendingSyncCount: 0,
+  syncing: false,
+  effectiveNow: Date.now(),
+  lastSyncedAt: null,
   activeTab: "catalog",
   products: [],
   invoices: [],
@@ -62,44 +79,356 @@ const initialState = {
   toastMsg: null
 };
 
-function handleApiFailure(err, dispatch) {
-  if (err?.status === 401) {
-    dispatch(sessionExpired("Session expired. Please sign in again."));
-  } else if (err?.message) {
-    dispatch(setToast(err.message));
+export function isShopBlockedEffective(user, effectiveNowMs = Date.now()) {
+  if (!user) return false;
+  if (user.blocked) return true;
+  if (user.paymentBlockAt) {
+    const blockTs = Date.parse(user.paymentBlockAt);
+    if (Number.isFinite(blockTs) && effectiveNowMs >= blockTs) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function replayQueuedOperation(op, args) {
+  switch (op) {
+    case "createProduct":
+      return api.createProduct(args.product);
+    case "updateProduct":
+      return api.updateProduct(args.id, args.product);
+    case "deleteProduct":
+      return api.deleteProduct(args.id);
+    case "adjustStock":
+      return api.adjustStock(args.productId, args.delta);
+    case "updatePrice":
+      return api.updatePrice(args.productId, args.cost, args.retail);
+    case "bulkPriceAdjust":
+      return api.bulkPriceAdjust(args.category, args.pctChange);
+    case "saveDraft":
+      return api.saveDraft(args.items);
+    case "createInvoice":
+      return api.createInvoice(args.payload);
+    case "updateInvoice":
+      return api.updateInvoice(args.invoiceId, args.payload);
+    case "deleteInvoice":
+      return api.deleteInvoice(args.invoiceId);
+    case "toggleInvoiceStatus":
+      return api.toggleInvoiceStatus(args.invoiceId, args.nextStatus);
+    case "updateBrand":
+      return api.updateBrand(args.brand);
+    case "updateGst":
+      return api.updateGst(args.gstSettings);
+    case "importBackup":
+      return api.importBackup(args.data);
+    default:
+      return Promise.resolve({ ok: true });
   }
 }
 
-export const checkShopSession = createAsyncThunk("storefront/checkShopSession", async () => {
-  return api.getShopSession();
-});
+async function persistSnapshotFromState(getState, serverTime = 0) {
+  const sf = getState().storefront;
+  if (!sf?.currentUser?.id) return;
+  await saveShopSnapshot(sf.currentUser.id, {
+    user: sf.currentUser,
+    products: sf.products,
+    invoices: sf.invoices,
+    draftItems: sf.draftItems,
+    brand: sf.brand,
+    gstSettings: sf.gstSettings,
+    uiConfig: sf.uiConfig,
+    serverTime
+  });
+}
 
-export const loginShopThunk = createAsyncThunk(
-  "storefront/loginShop",
-  async ({ shopName, password }, { rejectWithValue }) => {
-    try {
-      return await api.loginShop(shopName, password);
-    } catch (err) {
-      return rejectWithValue(err.message || "Invalid Shop Name or Password.");
+let activeSyncPromise = null;
+
+async function flushQueueInternal(shopId, dispatch, getState) {
+  if (!shopId) return { flushed: 0, remaining: 0, networkFailed: false };
+  if (activeSyncPromise) return activeSyncPromise;
+
+  activeSyncPromise = (async () => {
+    const queue = await getPendingMutations(shopId);
+    if (queue.length === 0) {
+      dispatch(setSyncState({ syncing: false, pendingSyncCount: 0 }));
+      return { flushed: 0, remaining: 0, networkFailed: false };
+    }
+
+    dispatch(setSyncState({ syncing: true, pendingSyncCount: queue.length }));
+    let flushed = 0;
+
+    for (let i = 0; i < queue.length; i++) {
+      const entry = queue[i];
+      try {
+        await replayQueuedOperation(entry.op, entry.args);
+        await removePendingMutation(entry.seqId);
+        flushed += 1;
+        const remaining = await countPendingMutations(shopId);
+        dispatch(setSyncState({ syncing: remaining > 0, pendingSyncCount: remaining }));
+      } catch (err) {
+        const remaining = await countPendingMutations(shopId);
+        if (!err?.status) {
+          dispatch(
+            setSyncState({
+              syncing: false,
+              pendingSyncCount: remaining,
+              isOnline: false,
+              offlineMode: true
+            })
+          );
+          return { flushed, remaining, networkFailed: true };
+        }
+        if (err.status === 401) {
+          dispatch(setSyncState({ syncing: false, pendingSyncCount: remaining, isOnline: true }));
+          dispatch(sessionExpired("Session expired. Please sign in again to finish syncing."));
+          return { flushed, remaining, networkFailed: false, authFailed: true };
+        }
+        if (err.status === 403) {
+          dispatch(setSyncState({ syncing: false, pendingSyncCount: remaining, isOnline: true }));
+          dispatch(setToast(err.message || "Shop access is blocked."));
+          return { flushed, remaining, networkFailed: false, blocked: true };
+        }
+        // Drop invalid/stale item (e.g., 404/400 on already deleted entity) so queue doesn't stall
+        await removePendingMutation(entry.seqId);
+      }
+    }
+
+    const finalRemaining = await countPendingMutations(shopId);
+    dispatch(
+      setSyncState({
+        syncing: false,
+        pendingSyncCount: finalRemaining,
+        isOnline: true,
+        offlineMode: false
+      })
+    );
+    await persistSnapshotFromState(getState);
+    return { flushed, remaining: finalRemaining, networkFailed: false };
+  })().finally(() => {
+    activeSyncPromise = null;
+  });
+
+  return activeSyncPromise;
+}
+
+async function performMutation(dispatch, getState, op, args, onSuccess) {
+  await persistSnapshotFromState(getState);
+  const shopId = getState().storefront.currentUser?.id;
+  if (!shopId) return null;
+
+  const isOnlineNow = typeof navigator === "undefined" ? true : navigator.onLine;
+  const queuedBefore = await countPendingMutations(shopId);
+
+  if (!isOnlineNow || queuedBefore > 0) {
+    const nextCount = await enqueueMutation(shopId, op, args);
+    dispatch(
+      setSyncState({
+        pendingSyncCount: nextCount,
+        isOnline: isOnlineNow,
+        offlineMode: !isOnlineNow
+      })
+    );
+    if (isOnlineNow) {
+      dispatch(syncOfflineQueueThunk({ silent: true }));
+    }
+    return null;
+  }
+
+  try {
+    const res = await replayQueuedOperation(op, args);
+    dispatch(setSyncState({ isOnline: true, offlineMode: false, lastSyncedAt: Date.now() }));
+    onSuccess?.(res);
+    await persistSnapshotFromState(getState);
+    return res;
+  } catch (err) {
+    if (!err?.status) {
+      const nextCount = await enqueueMutation(shopId, op, args);
+      dispatch(
+        setSyncState({
+          pendingSyncCount: nextCount,
+          isOnline: false,
+          offlineMode: true
+        })
+      );
+      return null;
+    }
+    if (err.status === 401) {
+      dispatch(sessionExpired("Session expired. Please sign in again."));
+    } else if (err.status === 403) {
+      dispatch(setToast(err.message || "Shop access is blocked."));
+      dispatch(fetchStorefrontState());
+    } else if (err.message) {
+      dispatch(setToast(err.message));
+    }
+    return null;
+  }
+}
+
+export const tickEffectiveClockThunk = createAsyncThunk(
+  "storefront/tickClock",
+  async (serverTimeMs = 0) => {
+    return advanceHighWaterClock(serverTimeMs);
+  }
+);
+
+export const receiveSseStateThunk = createAsyncThunk(
+  "storefront/receiveSseState",
+  async (serverState, { dispatch, getState }) => {
+    dispatch(applyServerState(serverState));
+    const sf = getState().storefront;
+    const targetShopId = serverState?.myShop?.id || sf.currentUser?.id;
+    if (targetShopId) {
+      await saveShopSnapshot(targetShopId, {
+        user: serverState?.myShop || sf.currentUser,
+        products: sf.products,
+        invoices: sf.invoices,
+        draftItems: sf.draftItems,
+        brand: sf.brand,
+        gstSettings: sf.gstSettings,
+        uiConfig: sf.uiConfig,
+        serverTime: serverState?.serverTime || 0
+      });
     }
   }
 );
 
-export const logoutShopThunk = createAsyncThunk("storefront/logoutShop", async () => {
-  try {
-    await api.logoutShop();
-  } catch {
+export const checkShopSession = createAsyncThunk(
+  "storefront/checkShopSession",
+  async (_, { dispatch }) => {
+    try {
+      const session = await api.getShopSession();
+      const effectiveNow = await advanceHighWaterClock(session?.serverTime || 0);
+      if (session?.authenticated && session?.user?.id) {
+        const pendingCount = await countPendingMutations(session.user.id);
+        return {
+          online: true,
+          authenticated: true,
+          user: session.user,
+          pendingCount,
+          effectiveNow
+        };
+      }
+      return { online: true, authenticated: false, effectiveNow };
+    } catch (err) {
+      // Network unreachable -> fall back to cached offline session in IndexedDB
+      if (!err?.status) {
+        const offline = await loadActiveOfflineSession();
+        if (offline?.snapshot?.user) {
+          return {
+            online: false,
+            authenticated: true,
+            offlineSession: offline
+          };
+        }
+        return { online: false, authenticated: false, effectiveNow: getMonotonicClientNow() };
+      }
+      dispatch(setSyncState({ isOnline: true }));
+      return { online: true, authenticated: false, effectiveNow: getMonotonicClientNow() };
+    }
   }
-});
+);
+
+export const loginShopThunk = createAsyncThunk(
+  "storefront/loginShop",
+  async ({ shopName, password }, { dispatch, getState, rejectWithValue }) => {
+    try {
+      const res = await api.loginShop(shopName, password);
+      const effectiveNow = await advanceHighWaterClock(res?.state?.serverTime || 0);
+      if (res?.user?.id && res?.state) {
+        await saveShopSnapshot(res.user.id, {
+          user: res.user,
+          ...res.state,
+          serverTime: res.state.serverTime || effectiveNow
+        });
+        const pending = await countPendingMutations(res.user.id);
+        dispatch(setSyncState({ pendingSyncCount: pending, isOnline: true, offlineMode: false }));
+        if (pending > 0) {
+          dispatch(syncOfflineQueueThunk({ silent: false }));
+        }
+      }
+      return { ...res, effectiveNow };
+    } catch (err) {
+      // Allow offline sign-in if the exact same shop was already cached? No—cannot verify scrypt password offline safely.
+      const msg = err.message || "Invalid Shop Name or Password.";
+      return rejectWithValue(
+        !err?.status && !(typeof navigator !== "undefined" ? navigator.onLine : true)
+          ? "Internet required for first-time sign in."
+          : msg
+      );
+    }
+  }
+);
+
+export const logoutShopThunk = createAsyncThunk(
+  "storefront/logoutShop",
+  async (_, { getState }) => {
+    const shopId = getState().storefront.currentUser?.id;
+    try {
+      await api.logoutShop();
+    } catch {
+    }
+    if (shopId) {
+      await clearOfflineSession(shopId);
+    }
+  }
+);
+
+export const syncOfflineQueueThunk = createAsyncThunk(
+  "storefront/syncOfflineQueue",
+  async ({ silent = false } = {}, { dispatch, getState }) => {
+    const shopId = getState().storefront.currentUser?.id;
+    if (!shopId) return { flushed: 0, remaining: 0 };
+    const result = await flushQueueInternal(shopId, dispatch, getState);
+    if (result.flushed > 0) {
+      if (!silent) {
+        dispatch(
+          setToast(
+            `Synced ${result.flushed} offline change${result.flushed === 1 ? "" : "s"} to server`
+          )
+        );
+      }
+      // Refresh full state cleanly once queue is empty
+      if (result.remaining === 0 && !result.authFailed) {
+        dispatch(fetchStorefrontState());
+      }
+    }
+    return result;
+  }
+);
 
 export const fetchStorefrontState = createAsyncThunk(
   "storefront/fetchState",
-  async (_, { dispatch, rejectWithValue }) => {
+  async (_, { dispatch, getState, rejectWithValue }) => {
+    const shopId = getState().storefront.currentUser?.id;
+    if (shopId && (typeof navigator === "undefined" || navigator.onLine)) {
+      const syncRes = await flushQueueInternal(shopId, dispatch, getState);
+      if (syncRes.authFailed || syncRes.networkFailed) {
+        return rejectWithValue("Offline or session expired");
+      }
+    }
+
     try {
-      return await api.getState();
+      const data = await api.getState();
+      const effectiveNow = await advanceHighWaterClock(data?.serverTime || 0);
+      const targetShopId = data?.myShop?.id || shopId;
+      if (targetShopId) {
+        await saveShopSnapshot(targetShopId, {
+          user: data?.myShop || getState().storefront.currentUser,
+          products: data.products,
+          invoices: data.invoices,
+          draftItems: data.draftItems,
+          brand: data.brand,
+          gstSettings: data.gstSettings,
+          uiConfig: data.uiConfig,
+          serverTime: data.serverTime || effectiveNow
+        });
+      }
+      return { ...data, effectiveNow };
     } catch (err) {
       if (err?.status === 401) {
         dispatch(sessionExpired("Session expired. Please sign in again."));
+      } else if (!err?.status) {
+        dispatch(setSyncState({ isOnline: false, offlineMode: true }));
       }
       return rejectWithValue(err.message || "Failed to load state");
     }
@@ -108,17 +437,20 @@ export const fetchStorefrontState = createAsyncThunk(
 
 export const saveProductThunk = createAsyncThunk(
   "storefront/saveProduct",
-  async ({ entry, existingId }, { dispatch }) => {
+  async ({ entry, existingId }, { dispatch, getState }) => {
     if (existingId === null) {
       const newProduct = { ...entry, id: Date.now() };
       dispatch(upsertProductLocal({ product: newProduct, isNew: true }));
       dispatch(setToast(`Added "${entry.name}" to catalog`));
-      api.createProduct(newProduct).catch((err) => handleApiFailure(err, dispatch));
+      await performMutation(dispatch, getState, "createProduct", { product: newProduct });
     } else {
       const updated = { ...entry, id: existingId };
       dispatch(upsertProductLocal({ product: updated, isNew: false }));
       dispatch(setToast(`Saved "${entry.name}"`));
-      api.updateProduct(existingId, entry).catch((err) => handleApiFailure(err, dispatch));
+      await performMutation(dispatch, getState, "updateProduct", {
+        id: existingId,
+        product: entry
+      });
     }
   }
 );
@@ -131,7 +463,7 @@ export const deleteProductThunk = createAsyncThunk(
     if (target) {
       dispatch(setToast(`Removed "${target.name}" from catalog`));
     }
-    api.deleteProduct(id).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "deleteProduct", { id });
   }
 );
 
@@ -144,21 +476,21 @@ export const adjustStockThunk = createAsyncThunk(
       const nextStock = Math.max(0, target.stock + delta);
       dispatch(setToast(`${target.name} stock updated to ${nextStock}`));
     }
-    api.adjustStock(productId, delta).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "adjustStock", { productId, delta });
   }
 );
 
 export const updatePriceThunk = createAsyncThunk(
   "storefront/updatePrice",
-  async ({ productId, cost, retail }, { dispatch }) => {
+  async ({ productId, cost, retail }, { dispatch, getState }) => {
     dispatch(updatePriceLocal({ productId, cost, retail }));
-    api.updatePrice(productId, cost, retail).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "updatePrice", { productId, cost, retail });
   }
 );
 
 export const bulkPriceAdjustThunk = createAsyncThunk(
   "storefront/bulkPriceAdjust",
-  async ({ category, pctChange }, { dispatch }) => {
+  async ({ category, pctChange }, { dispatch, getState }) => {
     dispatch(bulkPriceLocal({ category, pctChange }));
     const scopeLabel = category === "All" ? "all collections" : category;
     dispatch(
@@ -166,7 +498,7 @@ export const bulkPriceAdjustThunk = createAsyncThunk(
         `Applied ${pctChange > 0 ? `+${pctChange}` : pctChange}% retail adjustment to ${scopeLabel}`
       )
     );
-    api.bulkPriceAdjust(category, pctChange).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "bulkPriceAdjust", { category, pctChange });
   }
 );
 
@@ -176,17 +508,22 @@ export const saveDraftThunk = createAsyncThunk(
     const prev = getState().storefront.draftItems;
     const next = typeof nextOrUpdater === "function" ? nextOrUpdater(prev) : nextOrUpdater;
     dispatch(setDraftItemsLocal(next));
-    api.saveDraft(next).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "saveDraft", { items: next });
   }
 );
 
 export const generateInvoiceThunk = createAsyncThunk(
   "storefront/generateInvoice",
   async ({ customer, phone, discountPct = 0, paymentMethod = "Cash" }, { dispatch, getState }) => {
-    const { invoices, draftItems } = getState().storefront;
+    const { invoices, draftItems, currentUser, effectiveNow } = getState().storefront;
+    if (isShopBlockedEffective(currentUser, effectiveNow)) {
+      dispatch(setToast("Reconnection payment required before creating new bills."));
+      return;
+    }
+
     const nums = invoices
       .map((inv) => {
-        const match = inv.id.match(/(\d+)$/);
+        const match = String(inv.id).match(/(\d+)$/);
         return match ? parseInt(match[1], 10) : 0;
       })
       .filter((n) => !Number.isNaN(n));
@@ -211,12 +548,24 @@ export const generateInvoiceThunk = createAsyncThunk(
     dispatch(addInvoiceAndDeductStockLocal(newInvoice));
     dispatch(setToast(`Generated ${newId} for ${customer}`));
 
-    api
-      .createInvoice({ customer, phone, discountPct, paymentMethod, items: draftItems })
-      .then((res) => {
+    await performMutation(
+      dispatch,
+      getState,
+      "createInvoice",
+      {
+        payload: {
+          clientId: newId,
+          customer,
+          phone,
+          discountPct,
+          paymentMethod,
+          items: draftItems
+        }
+      },
+      (res) => {
         if (res?.invoice?.id) dispatch(setSelectedInvoiceId(res.invoice.id));
-      })
-      .catch((err) => handleApiFailure(err, dispatch));
+      }
+    );
   }
 );
 
@@ -243,18 +592,19 @@ export const updateInvoiceThunk = createAsyncThunk(
       })
     );
     dispatch(setToast(`Updated ${invoiceId}`));
-    api
-      .updateInvoice(invoiceId, { customer, phone, discountPct, paymentMethod, items: draftItems })
-      .catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "updateInvoice", {
+      invoiceId,
+      payload: { customer, phone, discountPct, paymentMethod, items: draftItems }
+    });
   }
 );
 
 export const deleteInvoiceThunk = createAsyncThunk(
   "storefront/deleteInvoice",
-  async (invoiceId, { dispatch }) => {
+  async (invoiceId, { dispatch, getState }) => {
     dispatch(removeInvoiceLocal(invoiceId));
     dispatch(setToast(`Deleted ${invoiceId}`));
-    api.deleteInvoice(invoiceId).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "deleteInvoice", { invoiceId });
   }
 );
 
@@ -265,51 +615,43 @@ export const toggleInvoiceStatusThunk = createAsyncThunk(
     const nextStatus = inv?.status === "Paid" ? "Pending" : "Paid";
     dispatch(setInvoiceStatusLocal({ invoiceId, status: nextStatus }));
     dispatch(setToast(`${invoiceId} marked as ${nextStatus}`));
-    api.toggleInvoiceStatus(invoiceId, nextStatus).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "toggleInvoiceStatus", { invoiceId, nextStatus });
   }
 );
 
 export const updateBrandThunk = createAsyncThunk(
   "storefront/updateBrand",
-  async (nextBrand, { dispatch }) => {
+  async (nextBrand, { dispatch, getState }) => {
     dispatch(setBrandLocal(nextBrand));
     dispatch(setToast(`Updated brand to "${nextBrand.name}"`));
-    api.updateBrand(nextBrand).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "updateBrand", { brand: nextBrand });
   }
 );
 
 export const updateGstThunk = createAsyncThunk(
   "storefront/updateGst",
-  async (nextGst, { dispatch }) => {
+  async (nextGst, { dispatch, getState }) => {
     dispatch(setGstLocal(nextGst));
     dispatch(setToast("Updated GST settings"));
-    api.updateGst(nextGst).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "updateGst", { gstSettings: nextGst });
   }
 );
 
 export const importBackupThunk = createAsyncThunk(
   "storefront/importBackup",
-  async (data, { dispatch }) => {
+  async (data, { dispatch, getState }) => {
     dispatch(applyBackupLocal(data));
     dispatch(setToast("Restored data from backup"));
-    api.importBackup(data).catch((err) => handleApiFailure(err, dispatch));
+    await performMutation(dispatch, getState, "importBackup", { data });
   }
 );
 
-function applyServerPayload(state, serverState) {
+function applyServerPayload(state, serverState, { preservePendingData = false } = {}) {
   if (!serverState) return;
   if (serverState.myShop) state.currentUser = serverState.myShop;
-  if (Array.isArray(serverState.products)) state.products = serverState.products;
-  if (Array.isArray(serverState.invoices)) {
-    state.invoices = serverState.invoices;
-    const stillValid = serverState.invoices.some((i) => i.id === state.selectedInvoiceId);
-    if (!stillValid) {
-      state.selectedInvoiceId = serverState.invoices[0]?.id || null;
-    }
+  if (serverState.serverTime) {
+    state.effectiveNow = Math.max(state.effectiveNow || 0, Number(serverState.serverTime) || 0);
   }
-  if (Array.isArray(serverState.draftItems)) state.draftItems = serverState.draftItems;
-  if (serverState.brand) state.brand = serverState.brand;
-  if (serverState.gstSettings) state.gstSettings = serverState.gstSettings;
   if (serverState.uiConfig) {
     state.uiConfig = serverState.uiConfig;
     const cmd = serverState.uiConfig.remoteCommand;
@@ -325,6 +667,22 @@ function applyServerPayload(state, serverState) {
       }
     }
   }
+
+  if (preservePendingData && state.pendingSyncCount > 0) {
+    return;
+  }
+
+  if (Array.isArray(serverState.products)) state.products = serverState.products;
+  if (Array.isArray(serverState.invoices)) {
+    state.invoices = serverState.invoices;
+    const stillValid = serverState.invoices.some((i) => i.id === state.selectedInvoiceId);
+    if (!stillValid) {
+      state.selectedInvoiceId = serverState.invoices[0]?.id || null;
+    }
+  }
+  if (Array.isArray(serverState.draftItems)) state.draftItems = serverState.draftItems;
+  if (serverState.brand) state.brand = serverState.brand;
+  if (serverState.gstSettings) state.gstSettings = serverState.gstSettings;
 }
 
 const storefrontSlice = createSlice({
@@ -346,8 +704,14 @@ const storefrontSlice = createSlice({
     clearLoginError(state) {
       state.loginError = "";
     },
+    setSyncState(state, action) {
+      Object.assign(state, action.payload || {});
+    },
     applyServerState(state, action) {
-      applyServerPayload(state, action.payload);
+      applyServerPayload(state, action.payload, { preservePendingData: true });
+      state.isOnline = true;
+      state.offlineMode = false;
+      state.lastSyncedAt = Date.now();
     },
     sessionExpired(state, action) {
       state.currentUser = null;
@@ -355,6 +719,7 @@ const storefrontSlice = createSlice({
       state.invoices = [];
       state.draftItems = [];
       state.selectedInvoiceId = null;
+      state.offlineMode = false;
       if (action.payload) state.loginError = action.payload;
     },
     upsertProductLocal(state, action) {
@@ -461,10 +826,35 @@ const storefrontSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(tickEffectiveClockThunk.fulfilled, (state, action) => {
+        if (action.payload) {
+          state.effectiveNow = Math.max(state.effectiveNow || 0, action.payload);
+        }
+      })
       .addCase(checkShopSession.fulfilled, (state, action) => {
         state.authChecked = true;
-        if (action.payload?.authenticated && action.payload?.user) {
-          state.currentUser = action.payload.user;
+        const p = action.payload;
+        if (!p) return;
+        state.isOnline = Boolean(p.online);
+        if (p.offlineSession?.snapshot) {
+          const snap = p.offlineSession.snapshot;
+          state.offlineMode = true;
+          state.pendingSyncCount = p.offlineSession.pendingCount || 0;
+          state.effectiveNow = p.offlineSession.effectiveNow || Date.now();
+          applyServerPayload(state, {
+            myShop: snap.user,
+            products: snap.products,
+            invoices: snap.invoices,
+            draftItems: snap.draftItems,
+            brand: snap.brand,
+            gstSettings: snap.gstSettings,
+            uiConfig: snap.uiConfig
+          });
+        } else if (p.authenticated && p.user) {
+          state.offlineMode = false;
+          state.currentUser = p.user;
+          state.pendingSyncCount = p.pendingCount || 0;
+          if (p.effectiveNow) state.effectiveNow = p.effectiveNow;
         }
       })
       .addCase(checkShopSession.rejected, (state) => {
@@ -476,6 +866,9 @@ const storefrontSlice = createSlice({
       })
       .addCase(loginShopThunk.fulfilled, (state, action) => {
         state.loginBusy = false;
+        state.isOnline = true;
+        state.offlineMode = false;
+        if (action.payload?.effectiveNow) state.effectiveNow = action.payload.effectiveNow;
         if (action.payload?.state) applyServerPayload(state, action.payload.state);
         if (action.payload?.user) state.currentUser = action.payload.user;
       })
@@ -490,12 +883,17 @@ const storefrontSlice = createSlice({
         state.draftItems = [];
         state.selectedInvoiceId = null;
         state.loginError = "";
+        state.offlineMode = false;
+        state.pendingSyncCount = 0;
       })
       .addCase(fetchStorefrontState.fulfilled, (state, action) => {
+        state.isOnline = true;
+        state.offlineMode = false;
+        state.lastSyncedAt = Date.now();
         if (action.payload?.uiConfig?.remoteCommand?.nonce && state.lastCommandNonce === null) {
           state.lastCommandNonce = action.payload.uiConfig.remoteCommand.nonce;
         }
-        applyServerPayload(state, action.payload);
+        applyServerPayload(state, action.payload, { preservePendingData: true });
       });
   }
 });
@@ -506,6 +904,7 @@ export const {
   setToast,
   clearToast,
   clearLoginError,
+  setSyncState,
   applyServerState,
   sessionExpired,
   upsertProductLocal,

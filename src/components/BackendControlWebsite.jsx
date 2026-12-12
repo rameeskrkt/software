@@ -33,6 +33,17 @@ function formatDateTime(iso) {
   }
 }
 
+function toLocalDateTimeInputValue(iso) {
+  if (!iso) return "";
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return "";
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
 function validateStrongPassword(pw, shopName = "") {
   const str = String(pw || "");
   if (str.length < 12) return "Password must be at least 12 characters long.";
@@ -80,6 +91,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [createError, setCreateError] = useState("");
   const [revealedIds, setRevealedIds] = useState({});
   const [messageDrafts, setMessageDrafts] = useState({});
+  const [scheduleDrafts, setScheduleDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
   const [filter, setFilter] = useState("all");
 
@@ -126,7 +138,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     };
   }, [authenticated, dispatch]);
 
-  // Seed message draft inputs for new shops without overwriting unsaved edits
+  // Seed message & schedule draft inputs for new shops without overwriting unsaved edits
   useEffect(() => {
     setMessageDrafts((prev) => {
       let changed = false;
@@ -134,6 +146,17 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
       for (const s of shops) {
         if (next[s.id] === undefined) {
           next[s.id] = s.uiMessage || "";
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setScheduleDrafts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const s of shops) {
+        if (next[s.id] === undefined) {
+          next[s.id] = toLocalDateTimeInputValue(s.paymentBlockAt);
           changed = true;
         }
       }
@@ -225,11 +248,17 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
   const handleToggleBlock = (shop) => {
     const nextBlocked = !shop.blocked;
+    const elapsedSchedule =
+      !nextBlocked && shop.paymentBlockAt && Date.parse(shop.paymentBlockAt) <= Date.now();
+    if (elapsedSchedule) {
+      setScheduleDrafts((prev) => ({ ...prev, [shop.id]: "" }));
+    }
     dispatch(
       controlShopThunk({
         shopId: shop.id,
         payload: {
           blocked: nextBlocked,
+          ...(elapsedSchedule ? { paymentBlockAt: "" } : {}),
           blockedReason: nextBlocked
             ? (
                 messageDrafts[shop.id] ||
@@ -241,6 +270,38 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
         notice: nextBlocked ? `Blocked UI for ${shop.shopName}` : `Unblocked UI for ${shop.shopName}`
       })
     );
+  };
+
+  const applyPaymentSchedule = (shop, isoOrEmpty, draftVal) => {
+    setScheduleDrafts((prev) => ({ ...prev, [shop.id]: draftVal }));
+    dispatch(
+      controlShopThunk({
+        shopId: shop.id,
+        payload: { paymentBlockAt: isoOrEmpty },
+        notice: isoOrEmpty
+          ? `Scheduled ₹499 payment block for ${shop.shopName} (${formatDateTime(isoOrEmpty)})`
+          : `Cleared scheduled payment block for ${shop.shopName}`
+      })
+    );
+  };
+
+  const handleSaveBlockSchedule = (shop) => {
+    const raw = (scheduleDrafts[shop.id] ?? "").trim();
+    if (!raw) {
+      applyPaymentSchedule(shop, "", "");
+      return;
+    }
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) {
+      dispatch(setAdminToast("Please pick a valid date & time"));
+      return;
+    }
+    applyPaymentSchedule(shop, parsed.toISOString(), raw);
+  };
+
+  const handleQuickScheduleOffset = (shop, days) => {
+    const targetIso = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    applyPaymentSchedule(shop, targetIso, toLocalDateTimeInputValue(targetIso));
   };
 
   const handleBroadcastAll = async (e) => {
@@ -695,6 +756,14 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                               UI Blocked
                             </span>
                           )}
+                          {shop.paymentBlockAt && !shop.blocked && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm bg-warning-container text-on-warning-container">
+                              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                schedule
+                              </span>
+                              <span>Block due: {formatDateTime(shop.paymentBlockAt)}</span>
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface-variant">
@@ -804,6 +873,57 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                           delete
                         </span>
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Scheduled Payment Block Date & Time (enforced online & offline) */}
+                  <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-3 border-t border-light-outline-variant/60">
+                    <div className="flex items-center gap-1.5 text-label-md font-label text-light-on-surface-variant shrink-0">
+                      <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">
+                        event_busy
+                      </span>
+                      <span>Auto Payment Block Date &amp; Time:</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 flex-1">
+                      <input
+                        type="datetime-local"
+                        value={scheduleDrafts[shop.id] ?? ""}
+                        onChange={(e) =>
+                          setScheduleDrafts((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                        }
+                        aria-label={`Payment block date and time for ${shop.shopName}`}
+                        className="px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveBlockSchedule(shop)}
+                        className="px-3.5 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
+                      >
+                        Set Schedule
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickScheduleOffset(shop, 7)}
+                        className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                      >
+                        +7 Days
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickScheduleOffset(shop, 30)}
+                        className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                      >
+                        +30 Days
+                      </button>
+                      {(shop.paymentBlockAt || scheduleDrafts[shop.id]) && (
+                        <button
+                          type="button"
+                          onClick={() => applyPaymentSchedule(shop, "", "")}
+                          className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
                     </div>
                   </div>
 

@@ -29,7 +29,8 @@ export const TopNav = ({
   primaryActionLabel,
   readOnlyMode = false,
   currentUser = null,
-  onLogout
+  onLogout,
+  syncStatus
 }) => {
   const isBilling = activeTab === "billing";
   const visibleNavItems = NAV_ITEMS.filter((item) => visibleTabs?.[item.id] !== false);
@@ -126,6 +127,58 @@ export const TopNav = ({
         </div>
 
         <div className="flex items-center gap-gutter-sm shrink-0">
+          {currentUser && syncStatus && (
+            <button
+              type="button"
+              onClick={() => {
+                if (syncStatus.isOnline && syncStatus.pendingSyncCount > 0 && !syncStatus.syncing) {
+                  syncStatus.onSyncNow?.();
+                }
+              }}
+              title={
+                syncStatus.syncing
+                  ? "Syncing offline changes..."
+                  : !syncStatus.isOnline
+                    ? "Offline mode: bills save locally and auto-sync when online"
+                    : syncStatus.pendingSyncCount > 0
+                      ? "Click to sync pending offline changes now"
+                      : "Connected and synced"
+              }
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-label text-label-sm transition-colors ${
+                syncStatus.syncing
+                  ? "border-light-primary/40 bg-light-primary/10 text-light-primary"
+                  : !syncStatus.isOnline
+                    ? "border-warning/40 bg-warning-container text-on-warning-container"
+                    : syncStatus.pendingSyncCount > 0
+                      ? "border-light-primary/40 bg-light-primary/10 text-light-primary cursor-pointer hover:bg-light-primary/20"
+                      : "border-light-outline-variant bg-light-surface-container-low text-light-on-surface-variant"
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  syncStatus.syncing
+                    ? "bg-light-primary animate-pulse"
+                    : !syncStatus.isOnline
+                      ? "bg-warning"
+                      : syncStatus.pendingSyncCount > 0
+                        ? "bg-light-primary"
+                        : "bg-success"
+                }`}
+              />
+              <span>
+                {syncStatus.syncing
+                  ? "Syncing..."
+                  : !syncStatus.isOnline
+                    ? syncStatus.pendingSyncCount > 0
+                      ? `Offline · ${syncStatus.pendingSyncCount} pending`
+                      : "Offline"
+                    : syncStatus.pendingSyncCount > 0
+                      ? `Sync ${syncStatus.pendingSyncCount}`
+                      : "Online"}
+              </span>
+            </button>
+          )}
+
           {currentUser && <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface">
             <span className="material-symbols-outlined text-[15px] text-light-primary shrink-0" aria-hidden="true">
               storefront
