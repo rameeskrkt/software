@@ -15,20 +15,8 @@ import {
   setAdminConnected,
   setAdminToast
 } from "../store/adminSlice";
-import { api, getVoiceWebSocketUrl, subscribeToStateEvents } from "../utils/api";
-import {
-  arrayBufferToBase64,
-  prepareMicCaptureSync,
-  startMicCapture
-} from "../utils/liveAudio";
+import { subscribeToStateEvents } from "../utils/api";
 import { applyUiTheme } from "../utils/theme";
-
-function formatSeconds(sec) {
-  const total = Math.max(0, Math.round(Number(sec) || 0));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
 
 function formatDateTime(iso) {
   if (!iso) return "Never";
@@ -94,26 +82,8 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [messageDrafts, setMessageDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
   const [filter, setFilter] = useState("all");
-  const [liveVoiceShopId, setLiveVoiceShopId] = useState(null);
-  const [liveStartingShopId, setLiveStartingShopId] = useState(null);
-  const [liveElapsedSec, setLiveElapsedSec] = useState(0);
-  const [liveMicLevel, setLiveMicLevel] = useState(0);
 
   const toastTimerRef = useRef(null);
-  const liveSessionRef = useRef(null);
-  const liveTimerRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (liveTimerRef.current) window.clearInterval(liveTimerRef.current);
-      const active = liveSessionRef.current;
-      if (active) {
-        liveSessionRef.current = null;
-        active.streamer?.stop?.();
-        api.stopLiveVoice(active.shopId).catch(() => {});
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -251,240 +221,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
         notice: `Cleared message for ${shop.shopName}`
       })
     );
-  };
-
-  const stopActiveLiveVoice = async () => {
-    if (liveTimerRef.current) {
-      window.clearInterval(liveTimerRef.current);
-      liveTimerRef.current = null;
-    }
-    const active = liveSessionRef.current;
-    liveSessionRef.current = null;
-    setLiveVoiceShopId(null);
-    setLiveElapsedSec(0);
-    setLiveMicLevel(0);
-
-    if (active) {
-      if (active.pingTimer) window.clearInterval(active.pingTimer);
-      await active.streamer?.stop?.();
-      if (active.ws) {
-        try {
-          if (active.ws.readyState === WebSocket.OPEN) {
-            active.ws.send(JSON.stringify({ type: "stop" }));
-          }
-          active.ws.close();
-        } catch {
-        }
-      }
-      try {
-        await api.stopLiveVoice(active.shopId);
-      } catch {
-      }
-    }
-  };
-
-  const openAdminVoiceWs = (shopId) =>
-    new Promise((resolve, reject) => {
-      let settled = false;
-      const ws = new WebSocket(getVoiceWebSocketUrl({ scope: "admin", shopId }));
-      ws.binaryType = "arraybuffer";
-
-      const timer = window.setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        try {
-          ws.close();
-        } catch {
-        }
-        reject(new Error("WebSocket connect timeout"));
-      }, 4000);
-
-      ws.onmessage = (evt) => {
-        if (typeof evt.data === "string") {
-          try {
-            const parsed = JSON.parse(evt.data);
-            if (parsed?.type === "live_ready" && !settled) {
-              settled = true;
-              window.clearTimeout(timer);
-              resolve({ ws, info: parsed });
-            }
-          } catch {
-          }
-        }
-      };
-
-      ws.onerror = () => {
-        if (settled) return;
-        settled = true;
-        window.clearTimeout(timer);
-        reject(new Error("WebSocket connect failed"));
-      };
-
-      ws.onclose = () => {
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(timer);
-          reject(new Error("WebSocket closed before ready"));
-        }
-      };
-    });
-
-  const handleToggleLiveVoice = async (shop) => {
-    if (liveVoiceShopId === shop.id) {
-      await stopActiveLiveVoice();
-      dispatch(setAdminToast(`Stopped live voice to ${shop.shopName}`));
-      return;
-    }
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      dispatch(setAdminToast("Live microphone requires HTTPS or localhost."));
-      return;
-    }
-
-    // Prepare AudioContext & mic capture SYNCHRONOUSLY during user click before any await!
-    let prepped;
-    try {
-      prepped = prepareMicCaptureSync();
-    } catch {
-      dispatch(setAdminToast("Microphone initialization failed."));
-      return;
-    }
-
-    if (liveSessionRef.current) {
-      await stopActiveLiveVoice();
-    }
-
-    setLiveStartingShopId(shop.id);
-    let streamer = null;
-    let openedWs = null;
-
-    try {
-      let streamInfo = null;
-      try {
-        const wsConn = await openAdminVoiceWs(shop.id);
-        openedWs = wsConn.ws;
-        streamInfo = wsConn.info;
-      } catch {
-        streamInfo = await api.startLiveVoice(shop.id);
-      }
-
-      const session = {
-        shopId: shop.id,
-        shopName: shop.shopName,
-        streamId: streamInfo.streamId,
-        ws: openedWs,
-        pingTimer: null,
-        seq: 0,
-        queue: [],
-        sending: false,
-        streamer: null
-      };
-
-      if (openedWs) {
-        openedWs.onclose = () => {
-          if (liveSessionRef.current === session) {
-            stopActiveLiveVoice();
-          }
-        };
-        session.pingTimer = window.setInterval(() => {
-          if (liveSessionRef.current === session && openedWs.readyState === WebSocket.OPEN) {
-            openedWs.send(JSON.stringify({ type: "ping" }));
-          }
-        }, 8000);
-      }
-
-      const flushHttpQueue = async () => {
-        if (session.sending || liveSessionRef.current !== session) return;
-        session.sending = true;
-        while (session.queue.length > 0 && liveSessionRef.current === session) {
-          const item = session.queue.shift();
-          try {
-            await api.sendLiveVoiceChunk(session.shopId, {
-              streamId: session.streamId,
-              seq: item.seq,
-              pcmBase64: item.pcmBase64,
-              level: item.level
-            });
-          } catch (err) {
-            if (err?.status === 409) {
-              stopActiveLiveVoice();
-              break;
-            }
-          }
-        }
-        session.sending = false;
-      };
-
-      liveSessionRef.current = session;
-      streamer = await startMicCapture(prepped, {
-        onLevel: (rms) => {
-          if (liveSessionRef.current === session) {
-            setLiveMicLevel(rms);
-          }
-        },
-        onBinaryChunk: (pcmBuffer, level) => {
-          if (liveSessionRef.current !== session) return;
-          if (session.ws && session.ws.readyState === WebSocket.OPEN) {
-            try {
-              session.ws.send(pcmBuffer);
-            } catch {
-            }
-            return;
-          }
-          // HTTP/SSE fallback if WS isn't open
-          if (session.queue.length >= 4) {
-            session.queue.shift();
-          }
-          session.queue.push({
-            seq: session.seq++,
-            pcmBase64: arrayBufferToBase64(pcmBuffer),
-            level
-          });
-          flushHttpQueue();
-        }
-      });
-
-      session.streamer = streamer;
-      setLiveVoiceShopId(shop.id);
-      setLiveElapsedSec(0);
-      const startedAt = Date.now();
-      liveTimerRef.current = window.setInterval(() => {
-        setLiveElapsedSec(Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
-      }, 500);
-
-      dispatch(
-        setAdminToast(
-          streamInfo.online
-            ? `Live voice streaming to ${shop.shopName}`
-            : `Live voice active (${shop.shopName} is currently offline)`
-        )
-      );
-    } catch (err) {
-      try {
-        const s = await prepped.mediaPromise;
-        s?.getTracks?.().forEach((t) => t.stop());
-      } catch {
-      }
-      try {
-        await prepped.ctx?.close?.();
-      } catch {
-      }
-      await streamer?.stop?.();
-      if (openedWs) {
-        try {
-          openedWs.close();
-        } catch {
-        }
-      }
-      liveSessionRef.current = null;
-      try {
-        await api.stopLiveVoice(shop.id);
-      } catch {
-      }
-      dispatch(setAdminToast(err?.message || "Microphone access denied or unavailable."));
-    } finally {
-      setLiveStartingShopId(null);
-    }
   };
 
   const handleToggleBlock = (shop) => {
@@ -918,8 +654,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
           <div className="space-y-3">
             {filteredShops.map((shop) => {
               const draft = messageDrafts[shop.id] ?? "";
-              const isLiveHere = liveVoiceShopId === shop.id;
-              const isStartingLive = liveStartingShopId === shop.id;
               return (
                 <article
                   key={shop.id}
@@ -1107,65 +841,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                           Clear
                         </button>
                       )}
-                    </div>
-                  </div>
-
-                  {/* Individual Live Voice Streaming Control */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant/60">
-                    <div className="flex items-center gap-2.5 text-label-md font-label text-light-on-surface-variant">
-                      <span
-                        className={`material-symbols-outlined text-[18px] ${
-                          isLiveHere ? "text-light-error animate-pulse" : "text-light-primary"
-                        }`}
-                        aria-hidden="true"
-                      >
-                        {isLiveHere ? "graphic_eq" : "mic"}
-                      </span>
-                      <span>Live Voice to {shop.shopName}</span>
-                      {!shop.online && !isLiveHere && (
-                        <span className="text-body-sm text-light-on-surface-variant/75">
-                          (Shop offline)
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      {isLiveHere && (
-                        <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-light-error-container/30 border border-light-error/40">
-                          <span className="w-2 h-2 rounded-full bg-light-error animate-pulse" />
-                          <span className="font-mono text-mono-sm text-light-error font-semibold">
-                            LIVE {formatSeconds(liveElapsedSec)}
-                          </span>
-                          <div className="w-16 h-1.5 rounded-full bg-light-surface-container-highest overflow-hidden">
-                            <div
-                              className="h-full bg-light-error transition-all duration-75"
-                              style={{ width: `${Math.round(Math.max(0.08, liveMicLevel) * 100)}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleLiveVoice(shop)}
-                        disabled={isStartingLive}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 ${
-                          isLiveHere
-                            ? "bg-light-error text-white hover:opacity-90"
-                            : "bg-light-primary hover:bg-light-primary-container text-light-on-primary"
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          {isLiveHere ? "stop_circle" : "podcasts"}
-                        </span>
-                        <span>
-                          {isStartingLive
-                            ? "Connecting..."
-                            : isLiveHere
-                              ? "Stop Live"
-                              : "Go Live"}
-                        </span>
-                      </button>
                     </div>
                   </div>
                 </article>

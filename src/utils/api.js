@@ -80,20 +80,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ uiMessage })
     }),
-  startLiveVoice: (shopId) =>
-    request(`/api/shops/${encodeURIComponent(shopId)}/live-voice/start`, {
-      method: "POST",
-      body: JSON.stringify({ sampleRate: 16000 })
-    }),
-  sendLiveVoiceChunk: (shopId, payload) =>
-    request(`/api/shops/${encodeURIComponent(shopId)}/live-voice/chunk`, {
-      method: "POST",
-      body: JSON.stringify(payload)
-    }),
-  stopLiveVoice: (shopId) =>
-    request(`/api/shops/${encodeURIComponent(shopId)}/live-voice/stop`, {
-      method: "POST"
-    }),
   deleteShop: (shopId) =>
     request(`/api/shops/${encodeURIComponent(shopId)}`, {
       method: "DELETE"
@@ -175,23 +161,6 @@ export const api = {
       body: JSON.stringify({ data })
     })
 };
-
-export function getShopVoiceUrl(shopId, voiceId) {
-  if (!shopId || !voiceId) return "";
-  return apiUrl(`/api/shops/${encodeURIComponent(shopId)}/voice?v=${encodeURIComponent(voiceId)}`);
-}
-
-export function getVoiceWebSocketUrl(params = {}) {
-  const base = API_BASE || window.location.origin;
-  const url = new URL("/api/ws-voice", base);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  for (const [key, val] of Object.entries(params)) {
-    if (val !== undefined && val !== null && val !== "") {
-      url.searchParams.set(key, String(val));
-    }
-  }
-  return url.toString();
-}
 
 export function subscribeToStateEvents(onMessage, onStatusChange, { scope = "shop" } = {}) {
   let es = null;

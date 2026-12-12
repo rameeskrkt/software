@@ -6,7 +6,6 @@ import { InventoryView } from "./components/InventoryView";
 import { PricingView } from "./components/PricingView";
 import { ProductCatalogView } from "./components/ProductCatalogView";
 import { ProductInspectorDrawer } from "./components/ProductInspectorDrawer";
-import { ShopVoiceBanner } from "./components/ShopVoiceBanner";
 import { TopNav } from "./components/TopNav";
 import {
   adjustStockThunk,
@@ -33,9 +32,8 @@ import {
   updateInvoiceThunk,
   updatePriceThunk
 } from "./store/storefrontSlice";
-import { getVoiceWebSocketUrl, subscribeToStateEvents } from "./utils/api";
+import { subscribeToStateEvents } from "./utils/api";
 import { triggerFileDownload } from "./utils/export";
-import { createLiveAudioPlayer } from "./utils/liveAudio";
 import { applyUiTheme } from "./utils/theme";
 
 const BANNER_STYLES = {
@@ -70,17 +68,9 @@ export default function App() {
   const [localFormError, setLocalFormError] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
-  const [liveVoice, setLiveVoice] = useState({
-    active: false,
-    level: 0,
-    needsTap: false,
-    muted: false
-  });
 
   const toastTimerRef = useRef(null);
   const customerInputRef = useRef(null);
-  const seenVoiceIdRef = useRef(null);
-  const livePlayerRef = useRef(null);
 
   const showToast = useCallback(
     (msg) => {
@@ -110,76 +100,17 @@ export default function App() {
     dispatch(checkShopSession());
   }, [dispatch]);
 
-  // Initialize Web Audio live voice player + unlock on user gesture
-  useEffect(() => {
-    const player = createLiveAudioPlayer({
-      onNeedsTapChange: (needsTap) => {
-        setLiveVoice((prev) => (prev.needsTap === needsTap ? prev : { ...prev, needsTap }));
-      },
-      onLevel: (level) => {
-        setLiveVoice((prev) => (prev.active ? { ...prev, level } : prev));
-      }
-    });
-    livePlayerRef.current = player;
-
-    const handleGesture = () => {
-      player.unlock();
-    };
-    const captureOpts = { capture: true, passive: true };
-    window.addEventListener("click", handleGesture, captureOpts);
-    window.addEventListener("touchend", handleGesture, captureOpts);
-    window.addEventListener("pointerdown", handleGesture, captureOpts);
-    window.addEventListener("keydown", handleGesture, captureOpts);
-
-    return () => {
-      window.removeEventListener("click", handleGesture, captureOpts);
-      window.removeEventListener("touchend", handleGesture, captureOpts);
-      window.removeEventListener("pointerdown", handleGesture, captureOpts);
-      window.removeEventListener("keydown", handleGesture, captureOpts);
-      player.destroy();
-      livePlayerRef.current = null;
-    };
-  }, []);
-
-  // Load authenticated storefront state + subscribe to live SSE & WS voice stream
+  // Load authenticated storefront state + subscribe to live SSE stream
   useEffect(() => {
     if (!currentUser?.id) return;
     dispatch(fetchStorefrontState());
 
-    const handleVoiceControl = (msg) => {
-      if (msg?.type === "live_voice_start") {
-        livePlayerRef.current?.resetSchedule();
-        livePlayerRef.current?.unlock();
-        setLiveVoice((prev) => ({ ...prev, active: true, level: 0 }));
-        showToast("Admin started live voice");
-        return true;
-      }
-      if (msg?.type === "live_voice_chunk") {
-        setLiveVoice((prev) => ({
-          ...prev,
-          active: true,
-          level: Number(msg.level) || 0
-        }));
-        livePlayerRef.current?.enqueuePcmBase64(msg.pcmBase64, msg.sampleRate || 16000);
-        return true;
-      }
-      if (msg?.type === "live_voice_stop") {
-        livePlayerRef.current?.resetSchedule();
-        setLiveVoice({ active: false, level: 0, needsTap: false, muted: false });
-        return true;
-      }
-      return false;
-    };
-
     const unsub = subscribeToStateEvents(
       (msg) => {
         if (msg?.type === "session_revoked") {
-          livePlayerRef.current?.resetSchedule();
-          setLiveVoice({ active: false, level: 0, needsTap: false, muted: false });
           dispatch(sessionExpired("Session ended: shop access was revoked or password changed."));
           return;
         }
-        if (handleVoiceControl(msg)) return;
         if (msg?.state) {
           dispatch(applyServerState(msg.state));
         }
@@ -188,69 +119,14 @@ export default function App() {
       { scope: "shop" }
     );
 
-    let ws = null;
-    let wsClosed = false;
-    let wsRetryTimer = null;
-
-    const connectVoiceWs = () => {
-      if (wsClosed) return;
-      try {
-        ws = new WebSocket(getVoiceWebSocketUrl());
-        ws.binaryType = "arraybuffer";
-        ws.onmessage = (evt) => {
-          if (evt.data instanceof ArrayBuffer) {
-            setLiveVoice((prev) => (prev.active ? prev : { ...prev, active: true }));
-            livePlayerRef.current?.enqueuePcmBuffer(evt.data, 16000);
-          } else if (typeof evt.data === "string") {
-            try {
-              handleVoiceControl(JSON.parse(evt.data));
-            } catch {
-            }
-          }
-        };
-        ws.onclose = () => {
-          if (!wsClosed) {
-            wsRetryTimer = window.setTimeout(connectVoiceWs, 2500);
-          }
-        };
-        ws.onerror = () => {
-          try {
-            ws?.close();
-          } catch {
-          }
-        };
-      } catch {
-      }
-    };
-
-    connectVoiceWs();
-
     return () => {
-      wsClosed = true;
-      if (wsRetryTimer) window.clearTimeout(wsRetryTimer);
-      try {
-        ws?.close();
-      } catch {
-      }
       unsub();
     };
-  }, [currentUser?.id, dispatch, showToast]);
+  }, [currentUser?.id, dispatch]);
 
   useEffect(() => {
     applyUiTheme(uiConfig?.theme);
   }, [uiConfig]);
-
-  useEffect(() => {
-    const nextVoiceId = currentUser?.uiVoice?.id || null;
-    if (!nextVoiceId) {
-      seenVoiceIdRef.current = null;
-      return;
-    }
-    if (seenVoiceIdRef.current && seenVoiceIdRef.current !== nextVoiceId) {
-      showToast("New voice message received");
-    }
-    seenVoiceIdRef.current = nextVoiceId;
-  }, [currentUser?.uiVoice?.id, showToast]);
 
   const activeShopName = currentUser?.shopName || brand.name || "Folio";
 
@@ -469,23 +345,6 @@ export default function App() {
             <span>Amount to Pay: ₹499</span>
           </div>
 
-          {(currentUser?.uiVoice?.id || liveVoice.active) && (
-            <ShopVoiceBanner
-              shopId={currentUser.id}
-              voice={currentUser.uiVoice}
-              liveVoice={liveVoice}
-              onUnlockLive={() => livePlayerRef.current?.unlock()}
-              onToggleLiveMute={() => {
-                setLiveVoice((prev) => {
-                  const nextMuted = !prev.muted;
-                  livePlayerRef.current?.setMuted(nextMuted);
-                  return { ...prev, muted: nextMuted };
-                });
-              }}
-              compact
-            />
-          )}
-
           <div className="text-body-sm text-light-on-surface-variant pt-1">
             Shop: <span className="font-semibold text-light-on-surface">{currentUser.shopName}</span>
           </div>
@@ -525,22 +384,6 @@ export default function App() {
           </span>
           <span>{currentUser.uiMessage}</span>
         </div>
-      )}
-
-      {(currentUser?.uiVoice?.id || liveVoice.active) && (
-        <ShopVoiceBanner
-          shopId={currentUser.id}
-          voice={currentUser.uiVoice}
-          liveVoice={liveVoice}
-          onUnlockLive={() => livePlayerRef.current?.unlock()}
-          onToggleLiveMute={() => {
-            setLiveVoice((prev) => {
-              const nextMuted = !prev.muted;
-              livePlayerRef.current?.setMuted(nextMuted);
-              return { ...prev, muted: nextMuted };
-            });
-          }}
-        />
       )}
 
       {uiConfig?.banner?.enabled && uiConfig?.banner?.text && (
