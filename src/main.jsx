@@ -1,7 +1,9 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { Provider } from "react-redux";
 import App from "./App.jsx";
 import "./index.css";
+import { store } from "./store/store.js";
 
 const IS_PUBLIC_ONLY = import.meta.env.VITE_PUBLIC_ONLY === "true";
 const BackendControlWebsite = IS_PUBLIC_ONLY
@@ -49,4 +51,8 @@ function RootRouter() {
   return <App />;
 }
 
-createRoot(document.getElementById("root")).render(<RootRouter />);
+createRoot(document.getElementById("root")).render(
+  <Provider store={store}>
+    <RootRouter />
+  </Provider>
+);

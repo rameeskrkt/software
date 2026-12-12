@@ -1,5 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, subscribeToStateEvents } from "../utils/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
+import {
+  adminLoginThunk,
+  adminLogoutThunk,
+  applyAdminSseState,
+  broadcastShopMessageThunk,
+  checkAdminSession,
+  clearAdminToast,
+  controlShopThunk,
+  createShopThunk,
+  deleteShopThunk,
+  dismissOneTimeReveal,
+  fetchAdminState,
+  setAdminConnected,
+  setAdminToast
+} from "../store/adminSlice";
+import { subscribeToStateEvents } from "../utils/api";
 import { applyUiTheme } from "../utils/theme";
 
 function formatDateTime(iso) {
@@ -24,7 +40,9 @@ function validateStrongPassword(pw, shopName = "") {
   if (!/[A-Z]/.test(str)) return "Password must include at least 1 uppercase letter.";
   if (!/[a-z]/.test(str)) return "Password must include at least 1 lowercase letter.";
   if (!/[0-9]/.test(str)) return "Password must include at least 1 number.";
-  if (!/[^A-Za-z0-9]/.test(str)) return "Password must include at least 1 special symbol (e.g. !@#$%).";
+  if (!/[^A-Za-z0-9]/.test(str)) {
+    return "Password must include at least 1 special symbol (e.g. !@#$%).";
+  }
   const lower = str.toLowerCase();
   const cleanShop = String(shopName || "").trim().toLowerCase();
   if (cleanShop.length >= 3 && lower.includes(cleanShop)) {
@@ -37,48 +55,46 @@ function validateStrongPassword(pw, shopName = "") {
 }
 
 export function BackendControlWebsite({ onNavigateStorefront }) {
-  const [authChecked, setAuthChecked] = useState(false);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [storefrontUrl, setStorefrontUrl] = useState(null);
+  const dispatch = useDispatch();
+  const {
+    authChecked,
+    authenticated,
+    storefrontUrl,
+    adminLoginError,
+    adminLoginBusy,
+    shops,
+    brandName,
+    persistentDb,
+    connected,
+    oneTimeReveal,
+    errorMsg,
+    toast
+  } = useSelector((s) => s.admin);
+
+  // Local UI/form state (kept outside Redux)
   const [adminPasswordInput, setAdminPasswordInput] = useState("");
   const [showAdminPw, setShowAdminPw] = useState(false);
-  const [adminLoginError, setAdminLoginError] = useState("");
-  const [adminLoginBusy, setAdminLoginBusy] = useState(false);
-
-  const [shops, setShops] = useState([]);
-  const [brandName, setBrandName] = useState("Folio");
   const [newShopName, setNewShopName] = useState("");
   const [customPassword, setCustomPassword] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
-  const [oneTimeReveal, setOneTimeReveal] = useState(null); // { shopName, password }
   const [revealedIds, setRevealedIds] = useState({});
-  const [persistentDb, setPersistentDb] = useState(true);
   const [messageDrafts, setMessageDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
-  const [filter, setFilter] = useState("all"); // "all" | "online" | "blocked"
-  const [connected, setConnected] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
-  const [toast, setToast] = useState("");
+  const [filter, setFilter] = useState("all");
 
-  const showNotice = (msg) => {
-    setToast(msg);
-    window.clearTimeout(window.__adminToastTimer);
-    window.__adminToastTimer = window.setTimeout(() => setToast(""), 2600);
-  };
+  const toastTimerRef = useRef(null);
 
-  const syncShopsList = useCallback((serverShops = []) => {
-    setShops(serverShops);
-    setMessageDrafts((prev) => {
-      const next = { ...prev };
-      for (const s of serverShops) {
-        if (next[s.id] === undefined) {
-          next[s.id] = s.uiMessage || "";
-        }
-      }
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      dispatch(clearAdminToast());
+    }, 2600);
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, [toast, dispatch]);
 
   useEffect(() => {
     applyUiTheme({ surfacePreset: "warm", primaryColor: "#972B16", borderRadius: "balanced" });
@@ -88,70 +104,42 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   }, [brandName]);
 
   useEffect(() => {
-    let mounted = true;
-    api
-      .getAdminSession()
-      .then((res) => {
-        if (!mounted) return;
-        setAuthenticated(Boolean(res?.authenticated));
-        if (res?.storefrontUrl) setStorefrontUrl(res.storefrontUrl);
-        setAuthChecked(true);
-      })
-      .catch((err) => {
-        if (!mounted) return;
-        setErrorMsg(err.message || "Could not connect to backend server");
-        setAuthChecked(true);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    dispatch(checkAdminSession());
+  }, [dispatch]);
 
   useEffect(() => {
     if (!authenticated) return;
-    let mounted = true;
-
-    api
-      .getState()
-      .then((stateData) => {
-        if (!mounted) return;
-        if (stateData?.brand?.name) setBrandName(stateData.brand.name);
-        if (typeof stateData?.persistentDb === "boolean") {
-          setPersistentDb(stateData.persistentDb);
-        }
-        syncShopsList(stateData?.shops || []);
-      })
-      .catch((err) => {
-        if (!mounted) return;
-        if (err.status === 401) {
-          setAuthenticated(false);
-        } else {
-          setErrorMsg(err.message || "Could not load backend data");
-        }
-      });
+    dispatch(fetchAdminState());
 
     const unsub = subscribeToStateEvents(
       (msg) => {
-        if (!mounted) return;
-        if (msg?.state?.brand?.name) setBrandName(msg.state.brand.name);
-        if (typeof msg?.state?.persistentDb === "boolean") {
-          setPersistentDb(msg.state.persistentDb);
-        }
-        if (Array.isArray(msg?.state?.shops)) {
-          syncShopsList(msg.state.shops);
-        }
+        if (msg?.state) dispatch(applyAdminSseState(msg.state));
       },
       (isUp) => {
-        if (mounted) setConnected(isUp);
+        dispatch(setAdminConnected(isUp));
       },
       { scope: "admin" }
     );
 
     return () => {
-      mounted = false;
       unsub();
     };
-  }, [authenticated, syncShopsList]);
+  }, [authenticated, dispatch]);
+
+  // Seed message draft inputs for new shops without overwriting unsaved edits
+  useEffect(() => {
+    setMessageDrafts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const s of shops) {
+        if (next[s.id] === undefined) {
+          next[s.id] = s.uiMessage || "";
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [shops]);
 
   const stats = useMemo(() => {
     const total = shops.length;
@@ -169,28 +157,11 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const handleAdminLogin = async (e) => {
     e.preventDefault();
     if (!adminPasswordInput) return;
-    setAdminLoginBusy(true);
-    setAdminLoginError("");
-    try {
-      const res = await api.adminLogin(adminPasswordInput);
-      setAuthenticated(true);
-      if (res?.storefrontUrl) setStorefrontUrl(res.storefrontUrl);
+    const res = await dispatch(adminLoginThunk(adminPasswordInput));
+    if (adminLoginThunk.fulfilled.match(res)) {
       setAdminPasswordInput("");
-    } catch (err) {
-      setAdminLoginError(err.message || "Invalid admin password.");
-    } finally {
-      setAdminLoginBusy(false);
+      setShowAdminPw(false);
     }
-  };
-
-  const handleAdminLogout = async () => {
-    try {
-      await api.adminLogout();
-    } catch {
-    }
-    setAuthenticated(false);
-    setShops([]);
-    setOneTimeReveal(null);
   };
 
   const handleCreateShop = async (e) => {
@@ -210,19 +181,13 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     }
     setCreating(true);
     setCreateError("");
-    try {
-      const res = await api.createShop(shopName, password);
-      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
-      if (res?.oneTimePassword) {
-        setOneTimeReveal({ shopName: res.shop?.shopName || shopName, password: res.oneTimePassword });
-      }
+    const res = await dispatch(createShopThunk({ shopName, password }));
+    setCreating(false);
+    if (createShopThunk.fulfilled.match(res)) {
       setNewShopName("");
       setCustomPassword("");
-      showNotice(`Created strong access for "${shopName}"`);
-    } catch (err) {
-      setCreateError(err.message || "Failed to create shop");
-    } finally {
-      setCreating(false);
+    } else {
+      setCreateError(res.payload || "Failed to create shop");
     }
   };
 
@@ -230,97 +195,62 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     const text = `Shop Name: ${shopName}\nPassword: ${password}`;
     try {
       await navigator.clipboard.writeText(text);
-      showNotice(`Copied credentials for ${shopName}`);
+      dispatch(setAdminToast(`Copied credentials for ${shopName}`));
     } catch {
-      showNotice("Copy failed — select and copy manually");
+      dispatch(setAdminToast("Copy failed — select and copy manually"));
     }
   };
 
-  const handleCopyOneTime = () => {
-    if (!oneTimeReveal) return;
-    handleCopyCredentials(oneTimeReveal.shopName, oneTimeReveal.password);
-  };
-
-  const handleRegeneratePassword = async (shop) => {
-    try {
-      const res = await api.controlShop(shop.id, { regeneratePassword: true });
-      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
-      if (res?.oneTimePassword) {
-        setOneTimeReveal({ shopName: shop.shopName, password: res.oneTimePassword });
-      }
-      showNotice(`Generated new strong password for ${shop.shopName}`);
-    } catch (err) {
-      showNotice(`Error: ${err.message}`);
-    }
-  };
-
-  const handleSaveShopMessage = async (shop) => {
+  const handleSaveShopMessage = (shop) => {
     const msg = (messageDrafts[shop.id] ?? "").trim();
-    try {
-      const res = await api.controlShop(shop.id, { uiMessage: msg });
-      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
-      showNotice(msg ? `Message sent to ${shop.shopName}'s UI` : `Cleared message for ${shop.shopName}`);
-    } catch (err) {
-      showNotice(`Error: ${err.message}`);
-    }
+    dispatch(
+      controlShopThunk({
+        shopId: shop.id,
+        payload: { uiMessage: msg },
+        notice: msg ? `Message sent to ${shop.shopName}'s UI` : `Cleared message for ${shop.shopName}`
+      })
+    );
   };
 
-  const handleClearShopMessage = async (shop) => {
+  const handleClearShopMessage = (shop) => {
     setMessageDrafts((prev) => ({ ...prev, [shop.id]: "" }));
-    try {
-      const res = await api.controlShop(shop.id, { uiMessage: "" });
-      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
-      showNotice(`Cleared message for ${shop.shopName}`);
-    } catch (err) {
-      showNotice(`Error: ${err.message}`);
-    }
+    dispatch(
+      controlShopThunk({
+        shopId: shop.id,
+        payload: { uiMessage: "" },
+        notice: `Cleared message for ${shop.shopName}`
+      })
+    );
   };
 
-  const handleToggleBlock = async (shop) => {
+  const handleToggleBlock = (shop) => {
     const nextBlocked = !shop.blocked;
-    try {
-      const res = await api.controlShop(shop.id, {
-        blocked: nextBlocked,
-        blockedReason: nextBlocked
-          ? (
-              messageDrafts[shop.id] ||
-              shop.uiMessage ||
-              "Pay ₹499 to keep your connection active."
-            ).trim()
-          : ""
-      });
-      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
-      showNotice(nextBlocked ? `Blocked UI for ${shop.shopName}` : `Unblocked UI for ${shop.shopName}`);
-    } catch (err) {
-      showNotice(`Error: ${err.message}`);
-    }
+    dispatch(
+      controlShopThunk({
+        shopId: shop.id,
+        payload: {
+          blocked: nextBlocked,
+          blockedReason: nextBlocked
+            ? (
+                messageDrafts[shop.id] ||
+                shop.uiMessage ||
+                "Pay ₹499 to keep your connection active."
+              ).trim()
+            : ""
+        },
+        notice: nextBlocked ? `Blocked UI for ${shop.shopName}` : `Unblocked UI for ${shop.shopName}`
+      })
+    );
   };
 
   const handleBroadcastAll = async (e) => {
     e.preventDefault();
     const msg = broadcastInput.trim();
-    try {
-      const res = await api.broadcastShopMessage(msg);
-      if (Array.isArray(res?.shops)) {
-        setShops(res.shops);
-        const syncedDrafts = {};
-        for (const s of res.shops) syncedDrafts[s.id] = msg;
-        setMessageDrafts(syncedDrafts);
-      }
-      showNotice(msg ? "Message pushed to all shops" : "Cleared message for all shops");
-    } catch (err) {
-      showNotice(`Error: ${err.message}`);
-    }
-  };
-
-  const handleDeleteShop = async (shop) => {
-    try {
-      const res = await api.deleteShop(shop.id);
-      if (Array.isArray(res?.shops)) syncShopsList(res.shops);
-      if (oneTimeReveal?.shopName === shop.shopName) setOneTimeReveal(null);
-      showNotice(`Revoked access for ${shop.shopName}`);
-    } catch (err) {
-      showNotice(`Error: ${err.message}`);
+    const res = await dispatch(broadcastShopMessageThunk(msg));
+    if (broadcastShopMessageThunk.fulfilled.match(res)) {
+      const syncedDrafts = {};
+      for (const s of res.payload?.res?.shops || []) syncedDrafts[s.id] = msg;
+      setMessageDrafts(syncedDrafts);
     }
   };
 
@@ -476,7 +406,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
             <button
               type="button"
-              onClick={handleAdminLogout}
+              onClick={() => dispatch(adminLogoutThunk())}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
@@ -563,25 +493,21 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             </div>
           )}
 
-          {/* One-Time Generated Password Box */}
           {oneTimeReveal && (
             <div className="p-4 rounded bg-success-container/60 border border-success/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="font-label text-label-md text-on-success-container flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[18px]">verified_user</span>
-                  <span>One-Time Credentials for {oneTimeReveal.shopName}</span>
+                  <span>Generated Credentials for {oneTimeReveal.shopName}</span>
                 </div>
                 <div className="font-mono text-mono-md text-light-on-surface">
                   Password: <span className="font-bold select-all">{oneTimeReveal.password}</span>
                 </div>
-                <p className="text-body-sm text-on-success-container">
-                  Copy and share this now — it is hashed on the server and cannot be viewed again.
-                </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={handleCopyOneTime}
+                  onClick={() => handleCopyCredentials(oneTimeReveal.shopName, oneTimeReveal.password)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-success text-on-success font-label text-label-md cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px]">content_copy</span>
@@ -589,7 +515,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOneTimeReveal(null)}
+                  onClick={() => dispatch(dismissOneTimeReveal())}
                   className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md cursor-pointer"
                 >
                   Dismiss
@@ -698,12 +624,10 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                 type="button"
                 onClick={async () => {
                   setBroadcastInput("");
-                  const res = await api.broadcastShopMessage("");
-                  if (Array.isArray(res?.shops)) {
-                    setShops(res.shops);
+                  const res = await dispatch(broadcastShopMessageThunk(""));
+                  if (broadcastShopMessageThunk.fulfilled.match(res)) {
                     setMessageDrafts({});
                   }
-                  showNotice("Cleared all shop messages");
                 }}
                 className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
               >
@@ -820,13 +744,24 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                           {shop.failedLoginCount > 0 && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm">
                               <span className="material-symbols-outlined text-[14px]">warning</span>
-                              <span>{shop.failedLoginCount} failed login attempt{shop.failedLoginCount === 1 ? "" : "s"}</span>
+                              <span>
+                                {shop.failedLoginCount} failed login attempt
+                                {shop.failedLoginCount === 1 ? "" : "s"}
+                              </span>
                             </span>
                           )}
 
                           <button
                             type="button"
-                            onClick={() => handleRegeneratePassword(shop)}
+                            onClick={() =>
+                              dispatch(
+                                controlShopThunk({
+                                  shopId: shop.id,
+                                  payload: { regeneratePassword: true },
+                                  notice: `Generated new strong password for ${shop.shopName}`
+                                })
+                              )
+                            }
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm cursor-pointer"
                           >
                             <span className="material-symbols-outlined text-[14px]">refresh</span>
@@ -858,7 +793,9 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
                       <button
                         type="button"
-                        onClick={() => handleDeleteShop(shop)}
+                        onClick={() =>
+                          dispatch(deleteShopThunk({ shopId: shop.id, shopName: shop.shopName }))
+                        }
                         title="Revoke and delete shop access"
                         aria-label={`Delete ${shop.shopName}`}
                         className="p-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface-variant hover:text-light-error transition-colors cursor-pointer"

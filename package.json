@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
+    "@reduxjs/toolkit": "^2.16.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
@@ -30,6 +31,7 @@
     "pg": "^8.23.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-redux": "^9.3.1",
     "vite": "^8.3.0"
   },
   "devDependencies": {
