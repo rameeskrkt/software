@@ -6,6 +6,7 @@ import { InventoryView } from "./components/InventoryView";
 import { PricingView } from "./components/PricingView";
 import { ProductCatalogView } from "./components/ProductCatalogView";
 import { ProductInspectorDrawer } from "./components/ProductInspectorDrawer";
+import { ShopVoiceBanner } from "./components/ShopVoiceBanner";
 import { TopNav } from "./components/TopNav";
 import {
   adjustStockThunk,
@@ -71,6 +72,7 @@ export default function App() {
 
   const toastTimerRef = useRef(null);
   const customerInputRef = useRef(null);
+  const seenVoiceIdRef = useRef(null);
 
   const showToast = useCallback(
     (msg) => {
@@ -127,6 +129,18 @@ export default function App() {
   useEffect(() => {
     applyUiTheme(uiConfig?.theme);
   }, [uiConfig]);
+
+  useEffect(() => {
+    const nextVoiceId = currentUser?.uiVoice?.id || null;
+    if (!nextVoiceId) {
+      seenVoiceIdRef.current = null;
+      return;
+    }
+    if (seenVoiceIdRef.current && seenVoiceIdRef.current !== nextVoiceId) {
+      showToast("New voice message received");
+    }
+    seenVoiceIdRef.current = nextVoiceId;
+  }, [currentUser?.uiVoice?.id, showToast]);
 
   const activeShopName = currentUser?.shopName || brand.name || "Folio";
 
@@ -345,6 +359,10 @@ export default function App() {
             <span>Amount to Pay: ₹499</span>
           </div>
 
+          {currentUser?.uiVoice?.id && (
+            <ShopVoiceBanner shopId={currentUser.id} voice={currentUser.uiVoice} compact />
+          )}
+
           <div className="text-body-sm text-light-on-surface-variant pt-1">
             Shop: <span className="font-semibold text-light-on-surface">{currentUser.shopName}</span>
           </div>
@@ -384,6 +402,10 @@ export default function App() {
           </span>
           <span>{currentUser.uiMessage}</span>
         </div>
+      )}
+
+      {currentUser?.uiVoice?.id && (
+        <ShopVoiceBanner shopId={currentUser.id} voice={currentUser.uiVoice} />
       )}
 
       {uiConfig?.banner?.enabled && uiConfig?.banner?.text && (

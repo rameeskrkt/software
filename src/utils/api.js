@@ -162,6 +162,11 @@ export const api = {
     })
 };
 
+export function getShopVoiceUrl(shopId, voiceId) {
+  if (!shopId || !voiceId) return "";
+  return apiUrl(`/api/shops/${encodeURIComponent(shopId)}/voice?v=${encodeURIComponent(voiceId)}`);
+}
+
 export function subscribeToStateEvents(onMessage, onStatusChange, { scope = "shop" } = {}) {
   let es = null;
   let retryTimer = null;

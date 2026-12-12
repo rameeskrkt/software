@@ -410,11 +410,51 @@ function sanitizeLoadedShops(rawShops) {
       loginCount: s.loginCount || 0,
       failedLoginCount: s.failedLoginCount || 0,
       uiMessage: s.uiMessage || "",
+      uiVoice: normalizeStoredVoice(s.uiVoice),
       blocked: Boolean(s.blocked),
       blockedReason: s.blockedReason || ""
     };
   });
   return { clean, migrated };
+}
+
+const MAX_VOICE_BYTES = 4 * 1024 * 1024;
+
+function parseVoiceDataUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return null;
+  const match = rawUrl.match(/^data:(audio\/[a-z0-9.+-]+)(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase();
+  const base64Clean = match[2].replace(/\s+/g, "");
+  const buffer = Buffer.from(base64Clean, "base64");
+  if (!buffer.length || buffer.length > MAX_VOICE_BYTES) return null;
+  return {
+    mimeType,
+    buffer,
+    audioData: `data:${mimeType};base64,${buffer.toString("base64")}`
+  };
+}
+
+function normalizeStoredVoice(rawVoice) {
+  if (!rawVoice || typeof rawVoice !== "object") return null;
+  const parsed = parseVoiceDataUrl(rawVoice.audioData);
+  if (!parsed) return null;
+  const durationNum = Number(rawVoice.durationSec);
+  const durationSec =
+    Number.isFinite(durationNum) && durationNum >= 0 ? Math.min(600, Math.round(durationNum)) : 0;
+  return {
+    id:
+      typeof rawVoice.id === "string" && rawVoice.id
+        ? rawVoice.id
+        : `voice_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+    mimeType: parsed.mimeType,
+    durationSec,
+    sentAt:
+      typeof rawVoice.sentAt === "string" && rawVoice.sentAt
+        ? rawVoice.sentAt
+        : new Date().toISOString(),
+    audioData: parsed.audioData
+  };
 }
 
 function hydrateParsedDb(parsed) {
@@ -538,6 +578,14 @@ function toPublicShop(shop, onlineIds = getOnlineShopIds()) {
     loginCount: shop.loginCount || 0,
     failedLoginCount: shop.failedLoginCount || 0,
     uiMessage: shop.uiMessage || "",
+    uiVoice: shop.uiVoice
+      ? {
+          id: shop.uiVoice.id,
+          mimeType: shop.uiVoice.mimeType,
+          durationSec: shop.uiVoice.durationSec || 0,
+          sentAt: shop.uiVoice.sentAt
+        }
+      : null,
     blocked: Boolean(shop.blocked),
     blockedReason: shop.blockedReason || "",
     passwordVersion: shop.passwordVersion || 1,
@@ -738,7 +786,7 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=()");
 
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
@@ -991,6 +1039,7 @@ app.post("/api/shops", requireAdmin, (req, res) => {
     loginCount: 0,
     failedLoginCount: 0,
     uiMessage: "",
+    uiVoice: null,
     blocked: false,
     blockedReason: ""
   };
@@ -1033,12 +1082,28 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
     passwordVersion += 1;
   }
 
+  let nextVoice = target.uiVoice || null;
+  if (req.body?.uiVoice !== undefined) {
+    if (req.body.uiVoice === null) {
+      nextVoice = null;
+    } else {
+      const normalized = normalizeStoredVoice(req.body.uiVoice);
+      if (!normalized) {
+        return res.status(400).json({
+          error: "Invalid or oversized audio recording (max 4 MB audio supported)."
+        });
+      }
+      nextVoice = normalized;
+    }
+  }
+
   const next = {
     ...target,
     passwordHash,
     passwordEnc,
     passwordVersion,
     uiMessage: req.body?.uiMessage !== undefined ? String(req.body.uiMessage) : target.uiMessage,
+    uiVoice: nextVoice,
     blocked: req.body?.blocked !== undefined ? Boolean(req.body.blocked) : target.blocked,
     blockedReason:
       req.body?.blockedReason !== undefined ? String(req.body.blockedReason) : target.blockedReason
@@ -1057,6 +1122,13 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
         : `Cleared UI message for ${next.shopName}`
     );
   }
+  if (req.body?.uiVoice !== undefined) {
+    actions.push(
+      next.uiVoice
+        ? `Sent voice message to ${next.shopName} (${next.uiVoice.durationSec}s)`
+        : `Cleared voice message for ${next.shopName}`
+    );
+  }
   commitAndBroadcast("backend-website", actions.join(" · ") || `Updated ${next.shopName}`);
 
   res.json({
@@ -1065,6 +1137,44 @@ app.patch("/api/shops/:id/control", requireAdmin, (req, res) => {
     shop: toAdminShop(next),
     shops: getHydratedShops({ includePasswords: true })
   });
+});
+
+app.get("/api/shops/:id/voice", requireAuthenticated, (req, res) => {
+  const shopId = decodeURIComponent(req.params.id);
+  if (req.auth.role === "shop" && req.auth.shop.id !== shopId) {
+    return res.status(403).json({ error: "Access denied." });
+  }
+  const target = (db.shops || []).find((s) => s.id === shopId);
+  if (!target || !target.uiVoice?.audioData) {
+    return res.status(404).json({ error: "No voice message found." });
+  }
+  const parsed = parseVoiceDataUrl(target.uiVoice.audioData);
+  if (!parsed) {
+    return res.status(404).json({ error: "Voice recording unavailable." });
+  }
+
+  const total = parsed.buffer.length;
+  res.setHeader("Content-Type", parsed.mimeType);
+  res.setHeader("Accept-Ranges", "bytes");
+  res.setHeader("Cache-Control", "private, max-age=3600");
+
+  const rangeHeader = req.headers.range;
+  if (rangeHeader) {
+    const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+    if (match) {
+      const start = match[1] ? parseInt(match[1], 10) : 0;
+      const end = match[2] ? Math.min(total - 1, parseInt(match[2], 10)) : total - 1;
+      if (start >= 0 && start <= end && start < total) {
+        res.status(206);
+        res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+        res.setHeader("Content-Length", end - start + 1);
+        return res.send(parsed.buffer.subarray(start, end + 1));
+      }
+    }
+  }
+
+  res.setHeader("Content-Length", total);
+  return res.send(parsed.buffer);
 });
 
 app.post("/api/shops/broadcast", requireAdmin, (req, res) => {
