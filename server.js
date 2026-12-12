@@ -559,6 +559,44 @@ async function initDatabase() {
 }
 
 const sseClients = new Map(); // res -> { role: "admin" | "shop", shopId: string | null, pv: number | null }
+const activeLiveVoices = new Map(); // shopId -> { streamId, sampleRate, startedAt, lastChunkAt }
+
+function sendSseToShop(shopId, payload) {
+  const frame = `data: ${JSON.stringify(payload)}\n\n`;
+  let delivered = 0;
+  for (const [res, meta] of sseClients.entries()) {
+    if (meta?.role !== "shop" || meta?.shopId !== shopId) continue;
+    try {
+      res.write(frame);
+      delivered += 1;
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+  return delivered;
+}
+
+function stopLiveVoiceSession(shopId, reason = "stopped") {
+  const existing = activeLiveVoices.get(shopId);
+  if (!existing) return false;
+  activeLiveVoices.delete(shopId);
+  sendSseToShop(shopId, {
+    type: "live_voice_stop",
+    shopId,
+    streamId: existing.streamId,
+    reason
+  });
+  return true;
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [shopId, session] of activeLiveVoices.entries()) {
+    if (now - session.lastChunkAt > 8000) {
+      stopLiveVoiceSession(shopId, "timeout");
+    }
+  }
+}, 2000).unref();
 
 function getOnlineShopIds() {
   const online = new Set();
@@ -589,7 +627,8 @@ function toPublicShop(shop, onlineIds = getOnlineShopIds()) {
     blocked: Boolean(shop.blocked),
     blockedReason: shop.blockedReason || "",
     passwordVersion: shop.passwordVersion || 1,
-    online: onlineIds.has(shop.id)
+    online: onlineIds.has(shop.id),
+    liveVoiceActive: activeLiveVoices.has(shop.id)
   };
 }
 
@@ -980,6 +1019,18 @@ app.get("/api/events", (req, res) => {
   res.write(`data: ${JSON.stringify({ type: "connected", state: initialState })}\n\n`);
 
   if (clientMeta.role === "shop") {
+    const activeStream = activeLiveVoices.get(clientMeta.shopId);
+    if (activeStream) {
+      res.write(
+        `data: ${JSON.stringify({
+          type: "live_voice_start",
+          shopId: clientMeta.shopId,
+          streamId: activeStream.streamId,
+          sampleRate: activeStream.sampleRate,
+          startedAt: activeStream.startedAt
+        })}\n\n`
+      );
+    }
     broadcastAdminPresence();
   }
 
@@ -1177,6 +1228,84 @@ app.get("/api/shops/:id/voice", requireAuthenticated, (req, res) => {
   return res.send(parsed.buffer);
 });
 
+app.post("/api/shops/:id/live-voice/start", requireAdmin, (req, res) => {
+  const shopId = decodeURIComponent(req.params.id);
+  const target = (db.shops || []).find((s) => s.id === shopId);
+  if (!target) {
+    return res.status(404).json({ error: "Shop not found" });
+  }
+
+  for (const existingShopId of activeLiveVoices.keys()) {
+    if (existingShopId !== shopId) {
+      stopLiveVoiceSession(existingShopId, "switched");
+    }
+  }
+
+  const streamId = `live_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+  const sampleRate = 16000;
+  const startedAt = new Date().toISOString();
+  activeLiveVoices.set(shopId, {
+    streamId,
+    sampleRate,
+    startedAt,
+    lastChunkAt: Date.now()
+  });
+
+  const delivered = sendSseToShop(shopId, {
+    type: "live_voice_start",
+    shopId,
+    streamId,
+    sampleRate,
+    startedAt
+  });
+  broadcastAdminPresence();
+
+  res.json({
+    ok: true,
+    streamId,
+    sampleRate,
+    online: delivered > 0
+  });
+});
+
+app.post("/api/shops/:id/live-voice/chunk", requireAdmin, (req, res) => {
+  const shopId = decodeURIComponent(req.params.id);
+  const session = activeLiveVoices.get(shopId);
+  if (!session) {
+    return res.status(409).json({ error: "Live voice stream is not active." });
+  }
+
+  const streamId = String(req.body?.streamId || "");
+  if (streamId && streamId !== session.streamId) {
+    return res.status(409).json({ error: "Stale live voice stream." });
+  }
+
+  const pcmBase64 = typeof req.body?.pcmBase64 === "string" ? req.body.pcmBase64 : "";
+  if (!pcmBase64 || pcmBase64.length > 262144) {
+    return res.status(400).json({ error: "Invalid audio chunk." });
+  }
+
+  session.lastChunkAt = Date.now();
+  const delivered = sendSseToShop(shopId, {
+    type: "live_voice_chunk",
+    shopId,
+    streamId: session.streamId,
+    seq: Number(req.body?.seq) || 0,
+    sampleRate: session.sampleRate,
+    pcmBase64,
+    level: Math.max(0, Math.min(1, Number(req.body?.level) || 0))
+  });
+
+  res.json({ ok: true, delivered });
+});
+
+app.post("/api/shops/:id/live-voice/stop", requireAdmin, (req, res) => {
+  const shopId = decodeURIComponent(req.params.id);
+  stopLiveVoiceSession(shopId, "stopped");
+  broadcastAdminPresence();
+  res.json({ ok: true });
+});
+
 app.post("/api/shops/broadcast", requireAdmin, (req, res) => {
   const uiMessage = String(req.body?.uiMessage ?? "");
   db.shops = (db.shops || []).map((s) => ({ ...s, uiMessage }));
@@ -1193,6 +1322,7 @@ app.delete("/api/shops/:id", requireAdmin, (req, res) => {
   if (!target) {
     return res.status(404).json({ error: "Shop not found" });
   }
+  stopLiveVoiceSession(shopId, "revoked");
   db.shops = (db.shops || []).filter((s) => s.id !== shopId);
   commitAndBroadcast("backend-website", `Revoked shop access: ${target.shopName}`);
   res.json({ ok: true, shops: getHydratedShops({ includePasswords: true }) });

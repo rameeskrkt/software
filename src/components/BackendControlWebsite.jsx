@@ -15,7 +15,8 @@ import {
   setAdminConnected,
   setAdminToast
 } from "../store/adminSlice";
-import { getShopVoiceUrl, subscribeToStateEvents } from "../utils/api";
+import { api, subscribeToStateEvents } from "../utils/api";
+import { createLiveMicStreamer } from "../utils/liveAudio";
 import { applyUiTheme } from "../utils/theme";
 
 function formatSeconds(sec) {
@@ -23,47 +24,6 @@ function formatSeconds(sec) {
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-function pickRecorderMimeType() {
-  if (typeof window === "undefined" || typeof window.MediaRecorder === "undefined") return "";
-  const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/webm",
-    "audio/ogg;codecs=opus",
-    "audio/mp4"
-  ];
-  return candidates.find((type) => window.MediaRecorder.isTypeSupported?.(type)) || "";
-}
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Could not read audio data."));
-    reader.readAsDataURL(blob);
-  });
-}
-
-function readAudioDuration(url) {
-  return new Promise((resolve) => {
-    const audio = new Audio();
-    const done = (val) => {
-      audio.src = "";
-      resolve(val);
-    };
-    const timer = window.setTimeout(() => done(0), 1500);
-    audio.addEventListener("loadedmetadata", () => {
-      window.clearTimeout(timer);
-      const d = Number.isFinite(audio.duration) ? Math.round(audio.duration) : 0;
-      done(d);
-    });
-    audio.addEventListener("error", () => {
-      window.clearTimeout(timer);
-      done(0);
-    });
-    audio.src = url;
-  });
 }
 
 function formatDateTime(iso) {
@@ -130,34 +90,24 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [messageDrafts, setMessageDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
   const [filter, setFilter] = useState("all");
-  const [recordingShopId, setRecordingShopId] = useState(null);
-  const [recordingSec, setRecordingSec] = useState(0);
-  const [voiceDrafts, setVoiceDrafts] = useState({});
-  const [sendingVoiceId, setSendingVoiceId] = useState(null);
+  const [liveVoiceShopId, setLiveVoiceShopId] = useState(null);
+  const [liveStartingShopId, setLiveStartingShopId] = useState(null);
+  const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+  const [liveMicLevel, setLiveMicLevel] = useState(0);
 
   const toastTimerRef = useRef(null);
-  const recorderRef = useRef(null);
-  const streamRef = useRef(null);
-  const recordTimerRef = useRef(null);
-  const recordStartRef = useRef(0);
-  const voiceDraftsRef = useRef({});
-
-  useEffect(() => {
-    voiceDraftsRef.current = voiceDrafts;
-  }, [voiceDrafts]);
+  const liveSessionRef = useRef(null);
+  const liveTimerRef = useRef(null);
 
   useEffect(() => {
     return () => {
-      if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
-      if (recorderRef.current && recorderRef.current.state !== "inactive") {
-        recorderRef.current.stop();
+      if (liveTimerRef.current) window.clearInterval(liveTimerRef.current);
+      const active = liveSessionRef.current;
+      if (active) {
+        liveSessionRef.current = null;
+        active.streamer?.stop?.();
+        api.stopLiveVoice(active.shopId).catch(() => {});
       }
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-      Object.values(voiceDraftsRef.current).forEach((d) => {
-        if (d?.previewUrl) URL.revokeObjectURL(d.previewUrl);
-      });
     };
   }, []);
 
@@ -299,167 +249,123 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     );
   };
 
-  const stopRecordingMedia = () => {
-    if (recordTimerRef.current) {
-      window.clearInterval(recordTimerRef.current);
-      recordTimerRef.current = null;
+  const stopActiveLiveVoice = async () => {
+    if (liveTimerRef.current) {
+      window.clearInterval(liveTimerRef.current);
+      liveTimerRef.current = null;
     }
-    if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      recorderRef.current.stop();
+    const active = liveSessionRef.current;
+    liveSessionRef.current = null;
+    setLiveVoiceShopId(null);
+    setLiveElapsedSec(0);
+    setLiveMicLevel(0);
+
+    if (active) {
+      await active.streamer?.stop?.();
+      try {
+        await api.stopLiveVoice(active.shopId);
+      } catch {
+      }
     }
   };
 
-  const handleStartVoiceRecord = async (shop) => {
-    if (recordingShopId === shop.id) {
-      stopRecordingMedia();
+  const handleToggleLiveVoice = async (shop) => {
+    if (liveVoiceShopId === shop.id) {
+      await stopActiveLiveVoice();
+      dispatch(setAdminToast(`Stopped live voice to ${shop.shopName}`));
       return;
     }
-    if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === "undefined") {
-      dispatch(setAdminToast("Mic recording not supported here — upload an audio file instead."));
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      dispatch(setAdminToast("Live microphone requires HTTPS or localhost."));
       return;
     }
-    if (recordingShopId) {
-      stopRecordingMedia();
+
+    if (liveSessionRef.current) {
+      await stopActiveLiveVoice();
     }
+
+    setLiveStartingShopId(shop.id);
+    let streamer = null;
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const mimeType = pickRecorderMimeType();
-      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      recorderRef.current = recorder;
-
-      const chunks = [];
-      recordStartRef.current = Date.now();
-      setRecordingShopId(shop.id);
-      setRecordingSec(0);
-
-      recordTimerRef.current = window.setInterval(() => {
-        setRecordingSec(Math.max(0, Math.round((Date.now() - recordStartRef.current) / 1000)));
-      }, 250);
-
-      recorder.ondataavailable = (evt) => {
-        if (evt.data && evt.data.size > 0) {
-          chunks.push(evt.data);
-        }
-      };
-
-      recorder.onstop = async () => {
-        if (recordTimerRef.current) {
-          window.clearInterval(recordTimerRef.current);
-          recordTimerRef.current = null;
-        }
-        stream.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-        recorderRef.current = null;
-        setRecordingShopId(null);
-
-        const elapsedSec = Math.max(1, Math.round((Date.now() - recordStartRef.current) / 1000));
-        const finalMime = (recorder.mimeType || mimeType || "audio/webm").split(";")[0].toLowerCase();
-        const blob = new Blob(chunks, { type: finalMime });
-        if (!blob.size) return;
-        if (blob.size > 3.8 * 1024 * 1024) {
-          dispatch(setAdminToast("Recording is larger than 3.8 MB. Please record a shorter clip."));
-          return;
-        }
-
-        try {
-          const audioData = await blobToDataUrl(blob);
-          const previewUrl = URL.createObjectURL(blob);
-          setVoiceDrafts((prev) => {
-            if (prev[shop.id]?.previewUrl) URL.revokeObjectURL(prev[shop.id].previewUrl);
-            return {
-              ...prev,
-              [shop.id]: { audioData, mimeType: finalMime, durationSec: elapsedSec, previewUrl }
-            };
-          });
-        } catch {
-          dispatch(setAdminToast("Could not process recorded audio."));
-        }
-      };
-
-      recorder.start(250);
-    } catch {
-      setRecordingShopId(null);
-      dispatch(setAdminToast("Microphone permission denied. Allow mic access or upload an audio file."));
-    }
-  };
-
-  const handlePickVoiceFile = async (shop, file) => {
-    if (!file) return;
-    if (!file.type.startsWith("audio/")) {
-      dispatch(setAdminToast("Please choose a valid audio file."));
-      return;
-    }
-    if (file.size > 3.8 * 1024 * 1024) {
-      dispatch(setAdminToast("Audio file exceeds 3.8 MB limit."));
-      return;
-    }
-    try {
-      const previewUrl = URL.createObjectURL(file);
-      const [audioData, durationSec] = await Promise.all([
-        blobToDataUrl(file),
-        readAudioDuration(previewUrl)
-      ]);
-      setVoiceDrafts((prev) => {
-        if (prev[shop.id]?.previewUrl) URL.revokeObjectURL(prev[shop.id].previewUrl);
-        return {
-          ...prev,
-          [shop.id]: {
-            audioData,
-            mimeType: file.type.split(";")[0].toLowerCase(),
-            durationSec,
-            previewUrl
-          }
-        };
-      });
-    } catch {
-      dispatch(setAdminToast("Failed to load audio file."));
-    }
-  };
-
-  const handleDiscardVoiceDraft = (shopId) => {
-    setVoiceDrafts((prev) => {
-      const next = { ...prev };
-      if (next[shopId]?.previewUrl) URL.revokeObjectURL(next[shopId].previewUrl);
-      delete next[shopId];
-      return next;
-    });
-  };
-
-  const handleSendShopVoice = async (shop) => {
-    const draft = voiceDrafts[shop.id];
-    if (!draft) return;
-    setSendingVoiceId(shop.id);
-    const res = await dispatch(
-      controlShopThunk({
+      const startRes = await api.startLiveVoice(shop.id);
+      const streamId = startRes.streamId;
+      const session = {
         shopId: shop.id,
-        payload: {
-          uiVoice: {
-            audioData: draft.audioData,
-            mimeType: draft.mimeType,
-            durationSec: draft.durationSec
+        shopName: shop.shopName,
+        streamId,
+        seq: 0,
+        queue: [],
+        sending: false,
+        streamer: null
+      };
+
+      const flushQueue = async () => {
+        if (session.sending || liveSessionRef.current !== session) return;
+        session.sending = true;
+        while (session.queue.length > 0 && liveSessionRef.current === session) {
+          const item = session.queue.shift();
+          try {
+            await api.sendLiveVoiceChunk(session.shopId, {
+              streamId: session.streamId,
+              seq: item.seq,
+              pcmBase64: item.pcmBase64,
+              level: item.level
+            });
+          } catch (err) {
+            if (err?.status === 409) {
+              stopActiveLiveVoice();
+              break;
+            }
+          }
+        }
+        session.sending = false;
+      };
+
+      streamer = await createLiveMicStreamer({
+        onLevel: (rms) => {
+          if (liveSessionRef.current === session) {
+            setLiveMicLevel(rms);
           }
         },
-        notice: `Voice message sent to ${shop.shopName}'s UI`
-      })
-    );
-    setSendingVoiceId(null);
-    if (controlShopThunk.fulfilled.match(res)) {
-      handleDiscardVoiceDraft(shop.id);
-    }
-  };
+        onChunk: (pcmBase64, level) => {
+          if (liveSessionRef.current !== session) return;
+          // Drop stale buffered packets if upload lags so latency stays live
+          if (session.queue.length >= 2) {
+            session.queue.shift();
+          }
+          session.queue.push({ seq: session.seq++, pcmBase64, level });
+          flushQueue();
+        }
+      });
 
-  const handleClearShopVoice = async (shop) => {
-    setSendingVoiceId(shop.id);
-    await dispatch(
-      controlShopThunk({
-        shopId: shop.id,
-        payload: { uiVoice: null },
-        notice: `Cleared voice message for ${shop.shopName}`
-      })
-    );
-    setSendingVoiceId(null);
+      session.streamer = streamer;
+      liveSessionRef.current = session;
+      setLiveVoiceShopId(shop.id);
+      setLiveElapsedSec(0);
+      const startedAt = Date.now();
+      liveTimerRef.current = window.setInterval(() => {
+        setLiveElapsedSec(Math.max(0, Math.round((Date.now() - startedAt) / 1000)));
+      }, 500);
+
+      dispatch(
+        setAdminToast(
+          startRes.online
+            ? `Live voice streaming to ${shop.shopName}`
+            : `Live voice active (${shop.shopName} is currently offline)`
+        )
+      );
+    } catch (err) {
+      await streamer?.stop?.();
+      try {
+        await api.stopLiveVoice(shop.id);
+      } catch {
+      }
+      dispatch(setAdminToast(err?.message || "Microphone access denied or unavailable."));
+    } finally {
+      setLiveStartingShopId(null);
+    }
   };
 
   const handleToggleBlock = (shop) => {
@@ -893,9 +799,8 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
           <div className="space-y-3">
             {filteredShops.map((shop) => {
               const draft = messageDrafts[shop.id] ?? "";
-              const voiceDraft = voiceDrafts[shop.id] || null;
-              const isRecordingThis = recordingShopId === shop.id;
-              const isSendingVoice = sendingVoiceId === shop.id;
+              const isLiveHere = liveVoiceShopId === shop.id;
+              const isStartingLive = liveStartingShopId === shop.id;
               return (
                 <article
                   key={shop.id}
@@ -1086,119 +991,63 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                     </div>
                   </div>
 
-                  {/* Individual Voice Message Control */}
-                  <div className="flex flex-col gap-2.5 pt-3 border-t border-light-outline-variant/60">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-label-md font-label text-light-on-surface-variant">
-                        <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                          mic
+                  {/* Individual Live Voice Streaming Control */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-light-outline-variant/60">
+                    <div className="flex items-center gap-2.5 text-label-md font-label text-light-on-surface-variant">
+                      <span
+                        className={`material-symbols-outlined text-[18px] ${
+                          isLiveHere ? "text-light-error animate-pulse" : "text-light-primary"
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isLiveHere ? "graphic_eq" : "mic"}
+                      </span>
+                      <span>Live Voice to {shop.shopName}</span>
+                      {!shop.online && !isLiveHere && (
+                        <span className="text-body-sm text-light-on-surface-variant/75">
+                          (Shop offline)
                         </span>
-                        <span>Individual Voice to {shop.shopName}</span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleStartVoiceRecord(shop)}
-                          disabled={isSendingVoice}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 ${
-                            isRecordingThis
-                              ? "bg-light-error text-white hover:opacity-90"
-                              : "border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface"
-                          }`}
-                        >
-                          <span
-                            className={`material-symbols-outlined text-[18px] ${
-                              isRecordingThis ? "animate-pulse" : ""
-                            }`}
-                            aria-hidden="true"
-                          >
-                            {isRecordingThis ? "stop_circle" : "mic"}
-                          </span>
-                          <span>
-                            {isRecordingThis
-                              ? `Stop (${formatSeconds(recordingSec)})`
-                              : "Record Voice"}
-                          </span>
-                        </button>
-
-                        {!isRecordingThis && (
-                          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer">
-                            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                              upload_file
-                            </span>
-                            <span>Audio File</span>
-                            <input
-                              type="file"
-                              accept="audio/*"
-                              className="hidden"
-                              onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                e.target.value = "";
-                                handlePickVoiceFile(shop, f);
-                              }}
-                            />
-                          </label>
-                        )}
-                      </div>
+                      )}
                     </div>
 
-                    {voiceDraft && (
-                      <div className="flex flex-wrap items-center gap-2.5 p-2.5 rounded bg-light-primary-container/15 border border-light-primary/30">
-                        <span className="text-label-sm font-label text-light-primary">
-                          Ready ({formatSeconds(voiceDraft.durationSec)})
-                        </span>
-                        <audio controls src={voiceDraft.previewUrl} className="h-8 flex-1 min-w-[180px]" />
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={isSendingVoice}
-                            onClick={() => handleSendShopVoice(shop)}
-                            className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
-                          >
-                            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                              send
-                            </span>
-                            <span>{isSendingVoice ? "Sending..." : "Send Voice"}</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isSendingVoice}
-                            onClick={() => handleDiscardVoiceDraft(shop.id)}
-                            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
-                          >
-                            Discard
-                          </button>
+                    <div className="flex items-center gap-3">
+                      {isLiveHere && (
+                        <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-light-error-container/30 border border-light-error/40">
+                          <span className="w-2 h-2 rounded-full bg-light-error animate-pulse" />
+                          <span className="font-mono text-mono-sm text-light-error font-semibold">
+                            LIVE {formatSeconds(liveElapsedSec)}
+                          </span>
+                          <div className="w-16 h-1.5 rounded-full bg-light-surface-container-highest overflow-hidden">
+                            <div
+                              className="h-full bg-light-error transition-all duration-75"
+                              style={{ width: `${Math.round(Math.max(0.08, liveMicLevel) * 100)}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {shop.uiVoice?.id && !voiceDraft && (
-                      <div className="flex flex-wrap items-center gap-2.5 p-2.5 rounded bg-light-surface-container-lowest border border-light-outline-variant">
-                        <span className="inline-flex items-center gap-1 text-label-sm font-label text-success">
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            graphic_eq
-                          </span>
-                          <span>
-                            Live on UI ({formatSeconds(shop.uiVoice.durationSec)})
-                          </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleLiveVoice(shop)}
+                        disabled={isStartingLive}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 ${
+                          isLiveHere
+                            ? "bg-light-error text-white hover:opacity-90"
+                            : "bg-light-primary hover:bg-light-primary-container text-light-on-primary"
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          {isLiveHere ? "stop_circle" : "podcasts"}
                         </span>
-                        <audio
-                          key={shop.uiVoice.id}
-                          controls
-                          src={getShopVoiceUrl(shop.id, shop.uiVoice.id)}
-                          className="h-8 flex-1 min-w-[180px]"
-                        />
-                        <button
-                          type="button"
-                          disabled={isSendingVoice}
-                          onClick={() => handleClearShopVoice(shop)}
-                          className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 hover:text-light-error text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
-                        >
-                          Clear Voice
-                        </button>
-                      </div>
-                    )}
+                        <span>
+                          {isStartingLive
+                            ? "Connecting..."
+                            : isLiveHere
+                              ? "Stop Live"
+                              : "Go Live"}
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

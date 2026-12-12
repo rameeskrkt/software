@@ -80,6 +80,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ uiMessage })
     }),
+  startLiveVoice: (shopId) =>
+    request(`/api/shops/${encodeURIComponent(shopId)}/live-voice/start`, {
+      method: "POST",
+      body: JSON.stringify({ sampleRate: 16000 })
+    }),
+  sendLiveVoiceChunk: (shopId, payload) =>
+    request(`/api/shops/${encodeURIComponent(shopId)}/live-voice/chunk`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  stopLiveVoice: (shopId) =>
+    request(`/api/shops/${encodeURIComponent(shopId)}/live-voice/stop`, {
+      method: "POST"
+    }),
   deleteShop: (shopId) =>
     request(`/api/shops/${encodeURIComponent(shopId)}`, {
       method: "DELETE"

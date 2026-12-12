@@ -35,6 +35,7 @@ import {
 } from "./store/storefrontSlice";
 import { subscribeToStateEvents } from "./utils/api";
 import { triggerFileDownload } from "./utils/export";
+import { createLiveAudioPlayer } from "./utils/liveAudio";
 import { applyUiTheme } from "./utils/theme";
 
 const BANNER_STYLES = {
@@ -69,10 +70,17 @@ export default function App() {
   const [localFormError, setLocalFormError] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
+  const [liveVoice, setLiveVoice] = useState({
+    active: false,
+    level: 0,
+    needsTap: false,
+    muted: false
+  });
 
   const toastTimerRef = useRef(null);
   const customerInputRef = useRef(null);
   const seenVoiceIdRef = useRef(null);
+  const livePlayerRef = useRef(null);
 
   const showToast = useCallback(
     (msg) => {
@@ -102,6 +110,29 @@ export default function App() {
     dispatch(checkShopSession());
   }, [dispatch]);
 
+  // Initialize Web Audio live voice player + unlock on user gesture
+  useEffect(() => {
+    const player = createLiveAudioPlayer({
+      onNeedsTapChange: (needsTap) => {
+        setLiveVoice((prev) => (prev.needsTap === needsTap ? prev : { ...prev, needsTap }));
+      }
+    });
+    livePlayerRef.current = player;
+
+    const handleGesture = () => {
+      player.unlock();
+    };
+    window.addEventListener("pointerdown", handleGesture, { passive: true });
+    window.addEventListener("keydown", handleGesture, { passive: true });
+
+    return () => {
+      window.removeEventListener("pointerdown", handleGesture);
+      window.removeEventListener("keydown", handleGesture);
+      player.destroy();
+      livePlayerRef.current = null;
+    };
+  }, []);
+
   // Load authenticated storefront state + subscribe to live SSE stream
   useEffect(() => {
     if (!currentUser?.id) return;
@@ -110,7 +141,30 @@ export default function App() {
     const unsub = subscribeToStateEvents(
       (msg) => {
         if (msg?.type === "session_revoked") {
+          livePlayerRef.current?.resetSchedule();
+          setLiveVoice({ active: false, level: 0, needsTap: false, muted: false });
           dispatch(sessionExpired("Session ended: shop access was revoked or password changed."));
+          return;
+        }
+        if (msg?.type === "live_voice_start") {
+          livePlayerRef.current?.resetSchedule();
+          livePlayerRef.current?.unlock();
+          setLiveVoice((prev) => ({ ...prev, active: true, level: 0 }));
+          showToast("Admin started live voice");
+          return;
+        }
+        if (msg?.type === "live_voice_chunk") {
+          setLiveVoice((prev) => ({
+            ...prev,
+            active: true,
+            level: Number(msg.level) || 0
+          }));
+          livePlayerRef.current?.enqueuePcm(msg.pcmBase64, msg.sampleRate || 16000);
+          return;
+        }
+        if (msg?.type === "live_voice_stop") {
+          livePlayerRef.current?.resetSchedule();
+          setLiveVoice({ active: false, level: 0, needsTap: false, muted: false });
           return;
         }
         if (msg?.state) {
@@ -124,7 +178,7 @@ export default function App() {
     return () => {
       unsub();
     };
-  }, [currentUser?.id, dispatch]);
+  }, [currentUser?.id, dispatch, showToast]);
 
   useEffect(() => {
     applyUiTheme(uiConfig?.theme);
@@ -359,8 +413,21 @@ export default function App() {
             <span>Amount to Pay: ₹499</span>
           </div>
 
-          {currentUser?.uiVoice?.id && (
-            <ShopVoiceBanner shopId={currentUser.id} voice={currentUser.uiVoice} compact />
+          {(currentUser?.uiVoice?.id || liveVoice.active) && (
+            <ShopVoiceBanner
+              shopId={currentUser.id}
+              voice={currentUser.uiVoice}
+              liveVoice={liveVoice}
+              onUnlockLive={() => livePlayerRef.current?.unlock()}
+              onToggleLiveMute={() => {
+                setLiveVoice((prev) => {
+                  const nextMuted = !prev.muted;
+                  livePlayerRef.current?.setMuted(nextMuted);
+                  return { ...prev, muted: nextMuted };
+                });
+              }}
+              compact
+            />
           )}
 
           <div className="text-body-sm text-light-on-surface-variant pt-1">
@@ -404,8 +471,20 @@ export default function App() {
         </div>
       )}
 
-      {currentUser?.uiVoice?.id && (
-        <ShopVoiceBanner shopId={currentUser.id} voice={currentUser.uiVoice} />
+      {(currentUser?.uiVoice?.id || liveVoice.active) && (
+        <ShopVoiceBanner
+          shopId={currentUser.id}
+          voice={currentUser.uiVoice}
+          liveVoice={liveVoice}
+          onUnlockLive={() => livePlayerRef.current?.unlock()}
+          onToggleLiveMute={() => {
+            setLiveVoice((prev) => {
+              const nextMuted = !prev.muted;
+              livePlayerRef.current?.setMuted(nextMuted);
+              return { ...prev, muted: nextMuted };
+            });
+          }}
+        />
       )}
 
       {uiConfig?.banner?.enabled && uiConfig?.banner?.text && (
