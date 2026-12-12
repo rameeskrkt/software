@@ -2,9 +2,11 @@ import "dotenv/config";
 import crypto from "crypto";
 import express from "express";
 import fs from "fs";
+import http from "http";
 import path from "path";
 import pg from "pg";
 import { fileURLToPath } from "url";
+import { WebSocket, WebSocketServer } from "ws";
 import {
   INITIAL_DRAFT_ITEMS,
   INITIAL_INVOICES,
@@ -559,7 +561,8 @@ async function initDatabase() {
 }
 
 const sseClients = new Map(); // res -> { role: "admin" | "shop", shopId: string | null, pv: number | null }
-const activeLiveVoices = new Map(); // shopId -> { streamId, sampleRate, startedAt, lastChunkAt }
+const shopVoiceSockets = new Map(); // shopId -> Set<WebSocket>
+const activeLiveVoices = new Map(); // shopId -> { streamId, sampleRate, startedAt, lastChunkAt, wsAdmin? }
 
 function sendSseToShop(shopId, payload) {
   const frame = `data: ${JSON.stringify(payload)}\n\n`;
@@ -576,32 +579,117 @@ function sendSseToShop(shopId, payload) {
   return delivered;
 }
 
+function sendWsToShop(shopId, payload, binary = false) {
+  const clients = shopVoiceSockets.get(shopId);
+  if (!clients || !clients.size) return 0;
+  let delivered = 0;
+  const frame = binary ? payload : JSON.stringify(payload);
+  for (const ws of clients) {
+    if (ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(frame, { binary });
+        delivered += 1;
+      } catch {
+      }
+    }
+  }
+  return delivered;
+}
+
+function startLiveVoiceStream(shopId, { wsAdmin = null, sampleRate = 16000 } = {}) {
+  for (const existingShopId of activeLiveVoices.keys()) {
+    if (existingShopId !== shopId) {
+      stopLiveVoiceSession(existingShopId, "switched");
+    }
+  }
+
+  const streamId = `live_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+  const startedAt = new Date().toISOString();
+  activeLiveVoices.set(shopId, {
+    streamId,
+    sampleRate,
+    startedAt,
+    lastChunkAt: Date.now(),
+    wsAdmin
+  });
+
+  const payload = {
+    type: "live_voice_start",
+    shopId,
+    streamId,
+    sampleRate,
+    startedAt
+  };
+  const wsDelivered = sendWsToShop(shopId, payload, false);
+  const sseDelivered = sendSseToShop(shopId, payload);
+  broadcastAdminPresence();
+  return { streamId, sampleRate, online: wsDelivered + sseDelivered > 0 };
+}
+
+function pushLiveAudioFrame(shopId, rawPcmBuffer, pcmBase64 = "", level = 0, seq = 0) {
+  const session = activeLiveVoices.get(shopId);
+  if (!session) return -1;
+  session.lastChunkAt = Date.now();
+
+  let delivered = 0;
+  if (rawPcmBuffer && rawPcmBuffer.length > 0) {
+    delivered = sendWsToShop(shopId, rawPcmBuffer, true);
+  }
+  if (delivered === 0) {
+    const b64 = pcmBase64 || (rawPcmBuffer ? rawPcmBuffer.toString("base64") : "");
+    if (b64) {
+      delivered = sendSseToShop(shopId, {
+        type: "live_voice_chunk",
+        shopId,
+        streamId: session.streamId,
+        seq,
+        sampleRate: session.sampleRate,
+        pcmBase64: b64,
+        level
+      });
+    }
+  }
+  return delivered;
+}
+
 function stopLiveVoiceSession(shopId, reason = "stopped") {
   const existing = activeLiveVoices.get(shopId);
   if (!existing) return false;
   activeLiveVoices.delete(shopId);
-  sendSseToShop(shopId, {
+  const stopMsg = {
     type: "live_voice_stop",
     shopId,
     streamId: existing.streamId,
     reason
-  });
+  };
+  sendWsToShop(shopId, stopMsg, false);
+  sendSseToShop(shopId, stopMsg);
+  if (existing.wsAdmin && existing.wsAdmin.readyState === WebSocket.OPEN) {
+    try {
+      existing.wsAdmin.close(1000, reason);
+    } catch {
+    }
+  }
+  broadcastAdminPresence();
   return true;
 }
 
 setInterval(() => {
   const now = Date.now();
   for (const [shopId, session] of activeLiveVoices.entries()) {
-    if (now - session.lastChunkAt > 8000) {
+    if (now - session.lastChunkAt > 25000) {
       stopLiveVoiceSession(shopId, "timeout");
     }
   }
-}, 2000).unref();
+}, 3000).unref();
 
 function getOnlineShopIds() {
   const online = new Set();
   for (const meta of sseClients.values()) {
     if (meta?.role === "shop" && meta?.shopId) online.add(meta.shopId);
+  }
+  for (const [shopId, clients] of shopVoiceSockets.entries()) {
+    if (clients && clients.size > 0) online.add(shopId);
   }
   return online;
 }
@@ -1235,36 +1323,12 @@ app.post("/api/shops/:id/live-voice/start", requireAdmin, (req, res) => {
     return res.status(404).json({ error: "Shop not found" });
   }
 
-  for (const existingShopId of activeLiveVoices.keys()) {
-    if (existingShopId !== shopId) {
-      stopLiveVoiceSession(existingShopId, "switched");
-    }
-  }
-
-  const streamId = `live_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
-  const sampleRate = 16000;
-  const startedAt = new Date().toISOString();
-  activeLiveVoices.set(shopId, {
-    streamId,
-    sampleRate,
-    startedAt,
-    lastChunkAt: Date.now()
-  });
-
-  const delivered = sendSseToShop(shopId, {
-    type: "live_voice_start",
-    shopId,
-    streamId,
-    sampleRate,
-    startedAt
-  });
-  broadcastAdminPresence();
-
+  const info = startLiveVoiceStream(shopId, { sampleRate: 16000 });
   res.json({
     ok: true,
-    streamId,
-    sampleRate,
-    online: delivered > 0
+    streamId: info.streamId,
+    sampleRate: info.sampleRate,
+    online: info.online
   });
 });
 
@@ -1285,16 +1349,14 @@ app.post("/api/shops/:id/live-voice/chunk", requireAdmin, (req, res) => {
     return res.status(400).json({ error: "Invalid audio chunk." });
   }
 
-  session.lastChunkAt = Date.now();
-  const delivered = sendSseToShop(shopId, {
-    type: "live_voice_chunk",
+  const rawBuf = Buffer.from(pcmBase64, "base64");
+  const delivered = pushLiveAudioFrame(
     shopId,
-    streamId: session.streamId,
-    seq: Number(req.body?.seq) || 0,
-    sampleRate: session.sampleRate,
+    rawBuf,
     pcmBase64,
-    level: Math.max(0, Math.min(1, Number(req.body?.level) || 0))
-  });
+    Math.max(0, Math.min(1, Number(req.body?.level) || 0)),
+    Number(req.body?.seq) || 0
+  );
 
   res.json({ ok: true, delivered });
 });
@@ -1302,7 +1364,6 @@ app.post("/api/shops/:id/live-voice/chunk", requireAdmin, (req, res) => {
 app.post("/api/shops/:id/live-voice/stop", requireAdmin, (req, res) => {
   const shopId = decodeURIComponent(req.params.id);
   stopLiveVoiceSession(shopId, "stopped");
-  broadcastAdminPresence();
   res.json({ ok: true });
 });
 
@@ -1650,9 +1711,159 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
+const httpServer = http.createServer(app);
+const wssVoice = new WebSocketServer({ noServer: true });
+
+const wsPingTimer = setInterval(() => {
+  wssVoice.clients.forEach((ws) => {
+    if (ws.isAlive === false) {
+      ws.terminate();
+      return;
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch {
+    }
+  });
+}, 20000);
+wsPingTimer.unref();
+
+httpServer.on("upgrade", (req, socket, head) => {
+  let reqUrl;
+  try {
+    reqUrl = new URL(req.url || "/", "http://localhost");
+  } catch {
+    socket.destroy();
+    return;
+  }
+
+  if (reqUrl.pathname !== "/api/ws-voice") {
+    socket.destroy();
+    return;
+  }
+
+  const scope = reqUrl.searchParams.get("scope") || "shop";
+
+  if (scope === "admin") {
+    const admin = getAdminSession(req);
+    const shopId = reqUrl.searchParams.get("shopId") || "";
+    const target = (db.shops || []).find((s) => s.id === shopId);
+    if (!admin || !target) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
+    wssVoice.handleUpgrade(req, socket, head, (ws) => {
+      ws.isAlive = true;
+      ws.on("pong", () => {
+        ws.isAlive = true;
+      });
+
+      const info = startLiveVoiceStream(shopId, { wsAdmin: ws, sampleRate: 16000 });
+      ws.send(
+        JSON.stringify({
+          type: "live_ready",
+          streamId: info.streamId,
+          sampleRate: info.sampleRate,
+          online: info.online
+        })
+      );
+
+      ws.on("message", (data, isBinary) => {
+        if (isBinary) {
+          const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
+          if (buf.length > 0 && buf.length <= 262144) {
+            pushLiveAudioFrame(shopId, buf);
+          }
+        } else {
+          try {
+            const parsed = JSON.parse(String(data));
+            const cur = activeLiveVoices.get(shopId);
+            if (parsed?.type === "ping" && cur) {
+              cur.lastChunkAt = Date.now();
+            } else if (parsed?.type === "stop") {
+              stopLiveVoiceSession(shopId, "stopped");
+            }
+          } catch {
+          }
+        }
+      });
+
+      ws.on("close", () => {
+        const cur = activeLiveVoices.get(shopId);
+        if (cur?.wsAdmin === ws) {
+          stopLiveVoiceSession(shopId, "admin_disconnected");
+        }
+      });
+
+      ws.on("error", () => {
+        const cur = activeLiveVoices.get(shopId);
+        if (cur?.wsAdmin === ws) {
+          stopLiveVoiceSession(shopId, "admin_error");
+        }
+      });
+    });
+    return;
+  }
+
+  const shopSession = getShopSession(req);
+  if (!shopSession) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  const shopId = shopSession.shop.id;
+  wssVoice.handleUpgrade(req, socket, head, (ws) => {
+    ws.isAlive = true;
+    ws.on("pong", () => {
+      ws.isAlive = true;
+    });
+
+    if (!shopVoiceSockets.has(shopId)) {
+      shopVoiceSockets.set(shopId, new Set());
+    }
+    shopVoiceSockets.get(shopId).add(ws);
+    broadcastAdminPresence();
+
+    const activeStream = activeLiveVoices.get(shopId);
+    if (activeStream) {
+      ws.send(
+        JSON.stringify({
+          type: "live_voice_start",
+          shopId,
+          streamId: activeStream.streamId,
+          sampleRate: activeStream.sampleRate,
+          startedAt: activeStream.startedAt
+        })
+      );
+    }
+
+    ws.on("close", () => {
+      const set = shopVoiceSockets.get(shopId);
+      if (set) {
+        set.delete(ws);
+        if (set.size === 0) shopVoiceSockets.delete(shopId);
+      }
+      broadcastAdminPresence();
+    });
+
+    ws.on("error", () => {
+      const set = shopVoiceSockets.get(shopId);
+      if (set) {
+        set.delete(ws);
+        if (set.size === 0) shopVoiceSockets.delete(shopId);
+      }
+      broadcastAdminPresence();
+    });
+  });
+});
+
 initDatabase()
   .then(() => {
-    app.listen(PORT, "0.0.0.0", () => {
+    httpServer.listen(PORT, "0.0.0.0", () => {
       console.log(`Folio Backend Server listening at http://localhost:${PORT}`);
       console.log(
         DATABASE_URL

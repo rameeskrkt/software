@@ -1,6 +1,21 @@
 export const LIVE_SAMPLE_RATE = 16000;
+const PACKET_SAMPLES = 1600; // 100ms at 16kHz (3,200 bytes Int16 PCM)
 
-function downsampleToInt16(float32, inputRate, targetRate = LIVE_SAMPLE_RATE) {
+const WORKLET_CODE = `
+class FolioPcmProcessor extends AudioWorkletProcessor {
+  process(inputs) {
+    const input = inputs[0];
+    if (input && input[0] && input[0].length > 0) {
+      const copy = new Float32Array(input[0]);
+      this.port.postMessage(copy, [copy.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor("folio-pcm-processor", FolioPcmProcessor);
+`;
+
+function downsampleFloat32ToInt16(float32, inputRate, targetRate = LIVE_SAMPLE_RATE) {
   const ratio = inputRate / targetRate;
   const outLength = Math.max(1, Math.floor(float32.length / ratio));
   const out = new Int16Array(outLength);
@@ -25,8 +40,8 @@ function downsampleToInt16(float32, inputRate, targetRate = LIVE_SAMPLE_RATE) {
   return { pcm: out, rms };
 }
 
-function int16ToBase64(int16Array) {
-  const bytes = new Uint8Array(int16Array.buffer, int16Array.byteOffset, int16Array.byteLength);
+export function arrayBufferToBase64(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
   let binary = "";
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -35,50 +50,79 @@ function int16ToBase64(int16Array) {
   return btoa(binary);
 }
 
-function base64ToFloat32(base64) {
+function int16BytesToFloat32(arrayBuffer) {
+  const byteLength = arrayBuffer.byteLength - (arrayBuffer.byteLength % 2);
+  const sampleCount = byteLength / 2;
+  const view = new DataView(arrayBuffer);
+  const float32 = new Float32Array(sampleCount);
+  let sumSq = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    const val = view.getInt16(i * 2, true) / 32768;
+    float32[i] = val;
+    sumSq += val * val;
+  }
+  const rms = sampleCount > 0 ? Math.min(1, Math.sqrt(sumSq / sampleCount) * 3.5) : 0;
+  return { float32, rms };
+}
+
+function base64ToArrayBuffer(base64) {
   const binary = atob(base64);
   const byteLen = binary.length - (binary.length % 2);
   const bytes = new Uint8Array(byteLen);
   for (let i = 0; i < byteLen; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const int16 = new Int16Array(bytes.buffer);
-  const float32 = new Float32Array(int16.length);
-  for (let i = 0; i < int16.length; i++) {
-    float32[i] = int16[i] / 32768;
-  }
-  return float32;
+  return bytes.buffer;
 }
 
-export async function createLiveMicStreamer({ onChunk, onLevel }) {
-  const stream = await navigator.mediaDevices.getUserMedia({
+/**
+ * Call synchronously inside user click/tap handler before any await.
+ */
+export function prepareMicCaptureSync() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AudioCtx();
+  const resumePromise = ctx.state === "suspended" ? ctx.resume().catch(() => {}) : Promise.resolve();
+  const mediaPromise = navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
       noiseSuppression: true,
       autoGainControl: true
     }
   });
+  return { ctx, resumePromise, mediaPromise };
+}
 
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AudioCtx();
+export async function startMicCapture(prepped, { onBinaryChunk, onLevel }) {
+  const { ctx, resumePromise, mediaPromise } = prepped;
+  let stream;
+  try {
+    stream = await mediaPromise;
+    await resumePromise;
+  } catch (err) {
+    try {
+      await ctx.close();
+    } catch {
+    }
+    throw err;
+  }
+
   if (ctx.state === "suspended") {
-    await ctx.resume();
+    try {
+      await ctx.resume();
+    } catch {
+    }
   }
 
   const source = ctx.createMediaStreamSource(stream);
-  const processor = ctx.createScriptProcessor(2048, 1, 1);
   const silentGain = ctx.createGain();
   silentGain.gain.value = 0;
 
-  // Batch ~2800 samples at 16kHz (~175ms per packet) for smooth real-time streaming
-  const PACKET_SAMPLES = 2800;
   let pending = new Int16Array(0);
   let stopped = false;
 
-  processor.onaudioprocess = (evt) => {
+  const pushInputSamples = (float32Samples) => {
     if (stopped) return;
-    const input = evt.inputBuffer.getChannelData(0);
-    const { pcm, rms } = downsampleToInt16(input, ctx.sampleRate, LIVE_SAMPLE_RATE);
+    const { pcm, rms } = downsampleFloat32ToInt16(float32Samples, ctx.sampleRate, LIVE_SAMPLE_RATE);
     onLevel?.(rms);
 
     const merged = new Int16Array(pending.length + pcm.length);
@@ -86,27 +130,68 @@ export async function createLiveMicStreamer({ onChunk, onLevel }) {
     merged.set(pcm, pending.length);
     pending = merged;
 
-    if (pending.length >= PACKET_SAMPLES) {
-      const slice = pending.subarray(0, PACKET_SAMPLES);
+    while (pending.length >= PACKET_SAMPLES) {
+      const slice = pending.slice(0, PACKET_SAMPLES);
       pending = pending.subarray(PACKET_SAMPLES);
-      onChunk?.(int16ToBase64(slice), rms);
+      onBinaryChunk?.(slice.buffer, rms);
     }
   };
 
-  source.connect(processor);
-  processor.connect(silentGain);
-  silentGain.connect(ctx.destination);
+  let captureNode = null;
+  let usedWorklet = false;
+
+  if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+    let workletUrl = "";
+    try {
+      const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+      workletUrl = URL.createObjectURL(blob);
+      await ctx.audioWorklet.addModule(workletUrl);
+      const workletNode = new AudioWorkletNode(ctx, "folio-pcm-processor", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        channelCount: 1
+      });
+      workletNode.port.onmessage = (evt) => {
+        if (evt.data instanceof Float32Array) {
+          pushInputSamples(evt.data);
+        }
+      };
+      source.connect(workletNode);
+      workletNode.connect(silentGain);
+      silentGain.connect(ctx.destination);
+      captureNode = workletNode;
+      usedWorklet = true;
+    } catch {
+    } finally {
+      if (workletUrl) URL.revokeObjectURL(workletUrl);
+    }
+  }
+
+  if (!usedWorklet) {
+    const processor = ctx.createScriptProcessor(2048, 1, 1);
+    processor.onaudioprocess = (evt) => {
+      pushInputSamples(evt.inputBuffer.getChannelData(0));
+    };
+    source.connect(processor);
+    processor.connect(silentGain);
+    silentGain.connect(ctx.destination);
+    captureNode = processor;
+  }
+
+  // Retain strong references so Chromium never GC-collects live audio nodes
+  const retainedNodes = [source, captureNode, silentGain];
 
   return {
     sampleRate: LIVE_SAMPLE_RATE,
     stop: async () => {
       if (stopped) return;
       stopped = true;
-      try {
-        processor.disconnect();
-        source.disconnect();
-        silentGain.disconnect();
-      } catch {
+      for (const n of retainedNodes) {
+        try {
+          if (n?.port) n.port.onmessage = null;
+          n?.disconnect?.();
+        } catch {
+        }
       }
       stream.getTracks().forEach((t) => t.stop());
       try {
@@ -117,11 +202,12 @@ export async function createLiveMicStreamer({ onChunk, onLevel }) {
   };
 }
 
-export function createLiveAudioPlayer({ onNeedsTapChange } = {}) {
+export function createLiveAudioPlayer({ onNeedsTapChange, onLevel } = {}) {
   let ctx = null;
   let gainNode = null;
   let nextPlayTime = 0;
   let muted = false;
+  let suspendedQueue = [];
 
   const ensureContext = () => {
     if (!ctx || ctx.state === "closed") {
@@ -135,34 +221,8 @@ export function createLiveAudioPlayer({ onNeedsTapChange } = {}) {
     return ctx;
   };
 
-  const syncState = async () => {
-    const audioCtx = ensureContext();
-    if (audioCtx.state === "suspended") {
-      try {
-        await audioCtx.resume();
-      } catch {
-      }
-    }
-    onNeedsTapChange?.(audioCtx.state !== "running");
-    return audioCtx.state === "running";
-  };
-
-  const enqueuePcm = async (pcmBase64, sampleRate = LIVE_SAMPLE_RATE) => {
-    if (!pcmBase64) return;
-    const audioCtx = ensureContext();
-    if (audioCtx.state === "suspended") {
-      try {
-        await audioCtx.resume();
-      } catch {
-      }
-    }
-    const isRunning = audioCtx.state === "running";
-    onNeedsTapChange?.(!isRunning);
-    if (!isRunning) return;
-
-    const samples = base64ToFloat32(pcmBase64);
+  const scheduleSamples = (audioCtx, samples, sampleRate) => {
     if (!samples.length) return;
-
     const buffer = audioCtx.createBuffer(1, samples.length, sampleRate);
     buffer.getChannelData(0).set(samples);
 
@@ -171,11 +231,79 @@ export function createLiveAudioPlayer({ onNeedsTapChange } = {}) {
     src.connect(gainNode);
 
     const now = audioCtx.currentTime;
-    if (nextPlayTime < now || nextPlayTime > now + 0.8) {
-      nextPlayTime = now + 0.05;
+    const TARGET_LEAD = 0.12;
+    if (nextPlayTime === 0 || nextPlayTime < now - 0.02 || nextPlayTime > now + 1.0) {
+      nextPlayTime = now + TARGET_LEAD;
     }
     src.start(nextPlayTime);
     nextPlayTime += buffer.duration;
+  };
+
+  const flushSuspendedQueue = (audioCtx) => {
+    if (audioCtx.state !== "running" || suspendedQueue.length === 0) return;
+    const items = suspendedQueue;
+    suspendedQueue = [];
+    for (const item of items) {
+      scheduleSamples(audioCtx, item.samples, item.sampleRate);
+    }
+  };
+
+  const unlock = () => {
+    const audioCtx = ensureContext();
+    if (audioCtx.state === "running") {
+      onNeedsTapChange?.(false);
+      flushSuspendedQueue(audioCtx);
+      return Promise.resolve(true);
+    }
+    return audioCtx
+      .resume()
+      .then(() => {
+        const running = audioCtx.state === "running";
+        onNeedsTapChange?.(!running);
+        if (running) flushSuspendedQueue(audioCtx);
+        return running;
+      })
+      .catch(() => {
+        onNeedsTapChange?.(true);
+        return false;
+      });
+  };
+
+  const enqueueSamples = (samples, rms, sampleRate = LIVE_SAMPLE_RATE) => {
+    onLevel?.(rms);
+    const audioCtx = ensureContext();
+    if (audioCtx.state !== "running") {
+      suspendedQueue.push({ samples, sampleRate });
+      if (suspendedQueue.length > 15) {
+        suspendedQueue.shift();
+      }
+      onNeedsTapChange?.(true);
+      audioCtx
+        .resume()
+        .then(() => {
+          if (audioCtx.state === "running") {
+            onNeedsTapChange?.(false);
+            flushSuspendedQueue(audioCtx);
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    onNeedsTapChange?.(false);
+    scheduleSamples(audioCtx, samples, sampleRate);
+  };
+
+  const enqueuePcmBuffer = (arrayBuffer, sampleRate = LIVE_SAMPLE_RATE) => {
+    if (!(arrayBuffer instanceof ArrayBuffer) || arrayBuffer.byteLength < 2) return;
+    const { float32, rms } = int16BytesToFloat32(arrayBuffer);
+    enqueueSamples(float32, rms, sampleRate);
+  };
+
+  const enqueuePcmBase64 = (pcmBase64, sampleRate = LIVE_SAMPLE_RATE) => {
+    if (!pcmBase64) return;
+    const buf = base64ToArrayBuffer(pcmBase64);
+    enqueuePcmBuffer(buf, sampleRate);
   };
 
   const setMuted = (nextMuted) => {
@@ -187,10 +315,12 @@ export function createLiveAudioPlayer({ onNeedsTapChange } = {}) {
 
   const resetSchedule = () => {
     nextPlayTime = 0;
+    suspendedQueue = [];
   };
 
   const destroy = async () => {
     nextPlayTime = 0;
+    suspendedQueue = [];
     if (ctx && ctx.state !== "closed") {
       try {
         await ctx.close();
@@ -202,8 +332,9 @@ export function createLiveAudioPlayer({ onNeedsTapChange } = {}) {
   };
 
   return {
-    unlock: syncState,
-    enqueuePcm,
+    unlock,
+    enqueuePcmBuffer,
+    enqueuePcmBase64,
     setMuted,
     resetSchedule,
     destroy

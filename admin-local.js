@@ -7,6 +7,7 @@ import http from "http";
 import https from "https";
 import path from "path";
 import { fileURLToPath } from "url";
+import { WebSocket, WebSocketServer } from "ws";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -268,7 +269,83 @@ app.get("*", (req, res) => {
   res.sendFile(path.join(DIST_ADMIN_DIR, "index.html"));
 });
 
-app.listen(ADMIN_PORT, BIND_HOST, () => {
+const server = http.createServer(app);
+const adminWss = new WebSocketServer({ noServer: true });
+
+server.on("upgrade", (req, socket, head) => {
+  let reqUrl;
+  try {
+    reqUrl = new URL(req.url || "/", "http://localhost");
+  } catch {
+    socket.destroy();
+    return;
+  }
+
+  if (reqUrl.pathname !== "/api/ws-voice" || !isLocalAuthenticated(req)) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  const upstreamUrl = new URL(reqUrl.pathname + reqUrl.search, TARGET_BACKEND_URL);
+  upstreamUrl.protocol = upstreamUrl.protocol === "https:" ? "wss:" : "ws:";
+
+  adminWss.handleUpgrade(req, socket, head, (clientWs) => {
+    const pendingFrames = [];
+    let closed = false;
+
+    const upstreamWs = new WebSocket(upstreamUrl.toString(), {
+      headers: {
+        "x-admin-key": ADMIN_API_KEY
+      }
+    });
+
+    upstreamWs.on("open", () => {
+      while (pendingFrames.length > 0 && upstreamWs.readyState === WebSocket.OPEN) {
+        const frame = pendingFrames.shift();
+        upstreamWs.send(frame.data, { binary: frame.isBinary });
+      }
+    });
+
+    upstreamWs.on("message", (data, isBinary) => {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(data, { binary: isBinary });
+      }
+    });
+
+    clientWs.on("message", (data, isBinary) => {
+      if (upstreamWs.readyState === WebSocket.OPEN) {
+        upstreamWs.send(data, { binary: isBinary });
+      } else if (upstreamWs.readyState === WebSocket.CONNECTING) {
+        pendingFrames.push({ data, isBinary });
+      }
+    });
+
+    const closeBoth = () => {
+      if (closed) return;
+      closed = true;
+      try {
+        if (upstreamWs.readyState === WebSocket.OPEN || upstreamWs.readyState === WebSocket.CONNECTING) {
+          upstreamWs.close();
+        }
+      } catch {
+      }
+      try {
+        if (clientWs.readyState === WebSocket.OPEN || clientWs.readyState === WebSocket.CONNECTING) {
+          clientWs.close();
+        }
+      } catch {
+      }
+    };
+
+    upstreamWs.on("close", closeBoth);
+    upstreamWs.on("error", closeBoth);
+    clientWs.on("close", closeBoth);
+    clientWs.on("error", closeBoth);
+  });
+});
+
+server.listen(ADMIN_PORT, BIND_HOST, () => {
   console.log(`Admin Control Server listening on http://${BIND_HOST}:${ADMIN_PORT}/admin`);
   console.log(`Connected Target Backend: ${TARGET_BACKEND_URL}`);
 });

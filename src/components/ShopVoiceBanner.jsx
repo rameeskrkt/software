@@ -89,12 +89,12 @@ export function ShopVoiceBanner({
               <button
                 type="button"
                 onClick={onUnlockLive}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-error text-white font-label text-label-sm hover:opacity-90 transition-opacity cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-light-error text-white font-label text-label-md shadow-xs animate-pulse hover:opacity-95 transition-opacity cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   volume_up
                 </span>
-                <span>Tap to Listen</span>
+                <span>Tap Here to Hear Live</span>
               </button>
             ) : (
               <button

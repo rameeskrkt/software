@@ -33,7 +33,7 @@ import {
   updateInvoiceThunk,
   updatePriceThunk
 } from "./store/storefrontSlice";
-import { subscribeToStateEvents } from "./utils/api";
+import { getVoiceWebSocketUrl, subscribeToStateEvents } from "./utils/api";
 import { triggerFileDownload } from "./utils/export";
 import { createLiveAudioPlayer } from "./utils/liveAudio";
 import { applyUiTheme } from "./utils/theme";
@@ -115,6 +115,9 @@ export default function App() {
     const player = createLiveAudioPlayer({
       onNeedsTapChange: (needsTap) => {
         setLiveVoice((prev) => (prev.needsTap === needsTap ? prev : { ...prev, needsTap }));
+      },
+      onLevel: (level) => {
+        setLiveVoice((prev) => (prev.active ? { ...prev, level } : prev));
       }
     });
     livePlayerRef.current = player;
@@ -122,21 +125,51 @@ export default function App() {
     const handleGesture = () => {
       player.unlock();
     };
-    window.addEventListener("pointerdown", handleGesture, { passive: true });
-    window.addEventListener("keydown", handleGesture, { passive: true });
+    const captureOpts = { capture: true, passive: true };
+    window.addEventListener("click", handleGesture, captureOpts);
+    window.addEventListener("touchend", handleGesture, captureOpts);
+    window.addEventListener("pointerdown", handleGesture, captureOpts);
+    window.addEventListener("keydown", handleGesture, captureOpts);
 
     return () => {
-      window.removeEventListener("pointerdown", handleGesture);
-      window.removeEventListener("keydown", handleGesture);
+      window.removeEventListener("click", handleGesture, captureOpts);
+      window.removeEventListener("touchend", handleGesture, captureOpts);
+      window.removeEventListener("pointerdown", handleGesture, captureOpts);
+      window.removeEventListener("keydown", handleGesture, captureOpts);
       player.destroy();
       livePlayerRef.current = null;
     };
   }, []);
 
-  // Load authenticated storefront state + subscribe to live SSE stream
+  // Load authenticated storefront state + subscribe to live SSE & WS voice stream
   useEffect(() => {
     if (!currentUser?.id) return;
     dispatch(fetchStorefrontState());
+
+    const handleVoiceControl = (msg) => {
+      if (msg?.type === "live_voice_start") {
+        livePlayerRef.current?.resetSchedule();
+        livePlayerRef.current?.unlock();
+        setLiveVoice((prev) => ({ ...prev, active: true, level: 0 }));
+        showToast("Admin started live voice");
+        return true;
+      }
+      if (msg?.type === "live_voice_chunk") {
+        setLiveVoice((prev) => ({
+          ...prev,
+          active: true,
+          level: Number(msg.level) || 0
+        }));
+        livePlayerRef.current?.enqueuePcmBase64(msg.pcmBase64, msg.sampleRate || 16000);
+        return true;
+      }
+      if (msg?.type === "live_voice_stop") {
+        livePlayerRef.current?.resetSchedule();
+        setLiveVoice({ active: false, level: 0, needsTap: false, muted: false });
+        return true;
+      }
+      return false;
+    };
 
     const unsub = subscribeToStateEvents(
       (msg) => {
@@ -146,27 +179,7 @@ export default function App() {
           dispatch(sessionExpired("Session ended: shop access was revoked or password changed."));
           return;
         }
-        if (msg?.type === "live_voice_start") {
-          livePlayerRef.current?.resetSchedule();
-          livePlayerRef.current?.unlock();
-          setLiveVoice((prev) => ({ ...prev, active: true, level: 0 }));
-          showToast("Admin started live voice");
-          return;
-        }
-        if (msg?.type === "live_voice_chunk") {
-          setLiveVoice((prev) => ({
-            ...prev,
-            active: true,
-            level: Number(msg.level) || 0
-          }));
-          livePlayerRef.current?.enqueuePcm(msg.pcmBase64, msg.sampleRate || 16000);
-          return;
-        }
-        if (msg?.type === "live_voice_stop") {
-          livePlayerRef.current?.resetSchedule();
-          setLiveVoice({ active: false, level: 0, needsTap: false, muted: false });
-          return;
-        }
+        if (handleVoiceControl(msg)) return;
         if (msg?.state) {
           dispatch(applyServerState(msg.state));
         }
@@ -175,7 +188,50 @@ export default function App() {
       { scope: "shop" }
     );
 
+    let ws = null;
+    let wsClosed = false;
+    let wsRetryTimer = null;
+
+    const connectVoiceWs = () => {
+      if (wsClosed) return;
+      try {
+        ws = new WebSocket(getVoiceWebSocketUrl());
+        ws.binaryType = "arraybuffer";
+        ws.onmessage = (evt) => {
+          if (evt.data instanceof ArrayBuffer) {
+            setLiveVoice((prev) => (prev.active ? prev : { ...prev, active: true }));
+            livePlayerRef.current?.enqueuePcmBuffer(evt.data, 16000);
+          } else if (typeof evt.data === "string") {
+            try {
+              handleVoiceControl(JSON.parse(evt.data));
+            } catch {
+            }
+          }
+        };
+        ws.onclose = () => {
+          if (!wsClosed) {
+            wsRetryTimer = window.setTimeout(connectVoiceWs, 2500);
+          }
+        };
+        ws.onerror = () => {
+          try {
+            ws?.close();
+          } catch {
+          }
+        };
+      } catch {
+      }
+    };
+
+    connectVoiceWs();
+
     return () => {
+      wsClosed = true;
+      if (wsRetryTimer) window.clearTimeout(wsRetryTimer);
+      try {
+        ws?.close();
+      } catch {
+      }
       unsub();
     };
   }, [currentUser?.id, dispatch, showToast]);

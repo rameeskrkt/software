@@ -15,8 +15,12 @@ import {
   setAdminConnected,
   setAdminToast
 } from "../store/adminSlice";
-import { api, subscribeToStateEvents } from "../utils/api";
-import { createLiveMicStreamer } from "../utils/liveAudio";
+import { api, getVoiceWebSocketUrl, subscribeToStateEvents } from "../utils/api";
+import {
+  arrayBufferToBase64,
+  prepareMicCaptureSync,
+  startMicCapture
+} from "../utils/liveAudio";
 import { applyUiTheme } from "../utils/theme";
 
 function formatSeconds(sec) {
@@ -261,13 +265,69 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     setLiveMicLevel(0);
 
     if (active) {
+      if (active.pingTimer) window.clearInterval(active.pingTimer);
       await active.streamer?.stop?.();
+      if (active.ws) {
+        try {
+          if (active.ws.readyState === WebSocket.OPEN) {
+            active.ws.send(JSON.stringify({ type: "stop" }));
+          }
+          active.ws.close();
+        } catch {
+        }
+      }
       try {
         await api.stopLiveVoice(active.shopId);
       } catch {
       }
     }
   };
+
+  const openAdminVoiceWs = (shopId) =>
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const ws = new WebSocket(getVoiceWebSocketUrl({ scope: "admin", shopId }));
+      ws.binaryType = "arraybuffer";
+
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try {
+          ws.close();
+        } catch {
+        }
+        reject(new Error("WebSocket connect timeout"));
+      }, 4000);
+
+      ws.onmessage = (evt) => {
+        if (typeof evt.data === "string") {
+          try {
+            const parsed = JSON.parse(evt.data);
+            if (parsed?.type === "live_ready" && !settled) {
+              settled = true;
+              window.clearTimeout(timer);
+              resolve({ ws, info: parsed });
+            }
+          } catch {
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        reject(new Error("WebSocket connect failed"));
+      };
+
+      ws.onclose = () => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          reject(new Error("WebSocket closed before ready"));
+        }
+      };
+    });
 
   const handleToggleLiveVoice = async (shop) => {
     if (liveVoiceShopId === shop.id) {
@@ -281,27 +341,59 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
       return;
     }
 
+    // Prepare AudioContext & mic capture SYNCHRONOUSLY during user click before any await!
+    let prepped;
+    try {
+      prepped = prepareMicCaptureSync();
+    } catch {
+      dispatch(setAdminToast("Microphone initialization failed."));
+      return;
+    }
+
     if (liveSessionRef.current) {
       await stopActiveLiveVoice();
     }
 
     setLiveStartingShopId(shop.id);
     let streamer = null;
+    let openedWs = null;
 
     try {
-      const startRes = await api.startLiveVoice(shop.id);
-      const streamId = startRes.streamId;
+      let streamInfo = null;
+      try {
+        const wsConn = await openAdminVoiceWs(shop.id);
+        openedWs = wsConn.ws;
+        streamInfo = wsConn.info;
+      } catch {
+        streamInfo = await api.startLiveVoice(shop.id);
+      }
+
       const session = {
         shopId: shop.id,
         shopName: shop.shopName,
-        streamId,
+        streamId: streamInfo.streamId,
+        ws: openedWs,
+        pingTimer: null,
         seq: 0,
         queue: [],
         sending: false,
         streamer: null
       };
 
-      const flushQueue = async () => {
+      if (openedWs) {
+        openedWs.onclose = () => {
+          if (liveSessionRef.current === session) {
+            stopActiveLiveVoice();
+          }
+        };
+        session.pingTimer = window.setInterval(() => {
+          if (liveSessionRef.current === session && openedWs.readyState === WebSocket.OPEN) {
+            openedWs.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 8000);
+      }
+
+      const flushHttpQueue = async () => {
         if (session.sending || liveSessionRef.current !== session) return;
         session.sending = true;
         while (session.queue.length > 0 && liveSessionRef.current === session) {
@@ -323,25 +415,36 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
         session.sending = false;
       };
 
-      streamer = await createLiveMicStreamer({
+      liveSessionRef.current = session;
+      streamer = await startMicCapture(prepped, {
         onLevel: (rms) => {
           if (liveSessionRef.current === session) {
             setLiveMicLevel(rms);
           }
         },
-        onChunk: (pcmBase64, level) => {
+        onBinaryChunk: (pcmBuffer, level) => {
           if (liveSessionRef.current !== session) return;
-          // Drop stale buffered packets if upload lags so latency stays live
-          if (session.queue.length >= 2) {
+          if (session.ws && session.ws.readyState === WebSocket.OPEN) {
+            try {
+              session.ws.send(pcmBuffer);
+            } catch {
+            }
+            return;
+          }
+          // HTTP/SSE fallback if WS isn't open
+          if (session.queue.length >= 4) {
             session.queue.shift();
           }
-          session.queue.push({ seq: session.seq++, pcmBase64, level });
-          flushQueue();
+          session.queue.push({
+            seq: session.seq++,
+            pcmBase64: arrayBufferToBase64(pcmBuffer),
+            level
+          });
+          flushHttpQueue();
         }
       });
 
       session.streamer = streamer;
-      liveSessionRef.current = session;
       setLiveVoiceShopId(shop.id);
       setLiveElapsedSec(0);
       const startedAt = Date.now();
@@ -351,13 +454,29 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
       dispatch(
         setAdminToast(
-          startRes.online
+          streamInfo.online
             ? `Live voice streaming to ${shop.shopName}`
             : `Live voice active (${shop.shopName} is currently offline)`
         )
       );
     } catch (err) {
+      try {
+        const s = await prepped.mediaPromise;
+        s?.getTracks?.().forEach((t) => t.stop());
+      } catch {
+      }
+      try {
+        await prepped.ctx?.close?.();
+      } catch {
+      }
       await streamer?.stop?.();
+      if (openedWs) {
+        try {
+          openedWs.close();
+        } catch {
+        }
+      }
+      liveSessionRef.current = null;
       try {
         await api.stopLiveVoice(shop.id);
       } catch {

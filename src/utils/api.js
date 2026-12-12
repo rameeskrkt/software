@@ -181,6 +181,18 @@ export function getShopVoiceUrl(shopId, voiceId) {
   return apiUrl(`/api/shops/${encodeURIComponent(shopId)}/voice?v=${encodeURIComponent(voiceId)}`);
 }
 
+export function getVoiceWebSocketUrl(params = {}) {
+  const base = API_BASE || window.location.origin;
+  const url = new URL("/api/ws-voice", base);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== null && val !== "") {
+      url.searchParams.set(key, String(val));
+    }
+  }
+  return url.toString();
+}
+
 export function subscribeToStateEvents(onMessage, onStatusChange, { scope = "shop" } = {}) {
   let es = null;
   let retryTimer = null;
