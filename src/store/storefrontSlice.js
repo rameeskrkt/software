@@ -141,6 +141,12 @@ async function persistSnapshotFromState(getState, serverTime = 0) {
   });
 }
 
+function isOfflineOrTransientError(err) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return true;
+  if (!err?.status) return true;
+  return err.status >= 502 && err.status <= 504;
+}
+
 let activeSyncPromise = null;
 
 async function flushQueueInternal(shopId, dispatch, getState) {
@@ -167,7 +173,7 @@ async function flushQueueInternal(shopId, dispatch, getState) {
         dispatch(setSyncState({ syncing: remaining > 0, pendingSyncCount: remaining }));
       } catch (err) {
         const remaining = await countPendingMutations(shopId);
-        if (!err?.status) {
+        if (isOfflineOrTransientError(err)) {
           dispatch(
             setSyncState({
               syncing: false,
@@ -241,7 +247,7 @@ async function performMutation(dispatch, getState, op, args, onSuccess) {
     await persistSnapshotFromState(getState);
     return res;
   } catch (err) {
-    if (!err?.status) {
+    if (isOfflineOrTransientError(err)) {
       const nextCount = await enqueueMutation(shopId, op, args);
       dispatch(
         setSyncState({
@@ -295,8 +301,24 @@ export const receiveSseStateThunk = createAsyncThunk(
 export const checkShopSession = createAsyncThunk(
   "storefront/checkShopSession",
   async (_, { dispatch }) => {
+    const loadOfflineFallback = async () => {
+      const offline = await loadActiveOfflineSession();
+      if (offline?.snapshot?.user) {
+        return {
+          online: false,
+          authenticated: true,
+          offlineSession: offline
+        };
+      }
+      return { online: false, authenticated: false, effectiveNow: getMonotonicClientNow() };
+    };
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return loadOfflineFallback();
+    }
+
     try {
-      const session = await api.getShopSession();
+      const session = await api.getShopSession(3500);
       const effectiveNow = await advanceHighWaterClock(session?.serverTime || 0);
       if (session?.authenticated && session?.user?.id) {
         const pendingCount = await countPendingMutations(session.user.id);
@@ -310,17 +332,8 @@ export const checkShopSession = createAsyncThunk(
       }
       return { online: true, authenticated: false, effectiveNow };
     } catch (err) {
-      // Network unreachable -> fall back to cached offline session in IndexedDB
-      if (!err?.status) {
-        const offline = await loadActiveOfflineSession();
-        if (offline?.snapshot?.user) {
-          return {
-            online: false,
-            authenticated: true,
-            offlineSession: offline
-          };
-        }
-        return { online: false, authenticated: false, effectiveNow: getMonotonicClientNow() };
+      if (isOfflineOrTransientError(err)) {
+        return loadOfflineFallback();
       }
       dispatch(setSyncState({ isOnline: true }));
       return { online: true, authenticated: false, effectiveNow: getMonotonicClientNow() };

@@ -1,11 +1,51 @@
-const CACHE_NAME = "folio-storefront-v2";
+const CACHE_NAME = "folio-storefront-v3";
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
+
+async function discoverAppAssets() {
+  const discovered = new Set(SHELL_URLS);
+  try {
+    const res = await fetch("/", { cache: "no-cache" });
+    if (res && res.ok) {
+      const html = await res.text();
+      const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
+      for (const assetUrl of assetMatches) {
+        discovered.add(assetUrl);
+      }
+      // Also inspect main JS bundle for imported static assets (e.g. QR image)
+      const jsUrls = assetMatches.filter((u) => u.endsWith(".js"));
+      for (const jsUrl of jsUrls) {
+        try {
+          const jsRes = await fetch(jsUrl, { cache: "no-cache" });
+          if (jsRes && jsRes.ok) {
+            const jsText = await jsRes.text();
+            const embeddedAssets =
+              jsText.match(/\/assets\/[^"'\s`\\]+\.(?:png|jpg|jpeg|webp|svg|woff2?)/g) || [];
+            for (const item of embeddedAssets) {
+              discovered.add(item);
+            }
+          }
+        } catch {
+        }
+      }
+    }
+  } catch {
+  }
+  return Array.from(discovered);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_URLS).catch(() => {}))
+      .then(async (cache) => {
+        const urls = await discoverAppAssets();
+        await Promise.all(
+          urls.map((url) =>
+            cache.add(url).catch(() => {
+            })
+          )
+        );
+      })
       .then(() => self.skipWaiting())
   );
 });
@@ -15,9 +55,7 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
-        )
+        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
       )
       .then(() => self.clients.claim())
   );
@@ -39,8 +77,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML page navigations so latest deploys load when online,
-  // falling back to cached shell when offline.
+  // Network-first for HTML page navigations, falling back to cached shell when offline.
   if (req.mode === "navigate") {
     event.respondWith(
       fetch(req)
@@ -62,7 +99,7 @@ self.addEventListener("fetch", (event) => {
 
   if (!isSameOriginAsset && !isGoogleFont) return;
 
-  // Stale-while-revalidate for JS/CSS bundles, images, icons, and fonts
+  // Cache-first for hashed Vite assets & icons, stale-while-revalidate for fonts
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)

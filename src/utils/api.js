@@ -5,18 +5,26 @@ function apiUrl(path) {
 }
 
 async function request(url, options = {}) {
+  const { timeoutMs = 15000, headers: extraHeaders, ...fetchOptions } = options;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer =
+    controller && timeoutMs > 0 ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+
   let res;
   try {
     res = await fetch(apiUrl(url), {
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        ...(options.headers || {})
+        ...(extraHeaders || {})
       },
-      ...options
+      ...(controller ? { signal: controller.signal } : {}),
+      ...fetchOptions
     });
   } catch {
     throw new Error("Server is waking up or unreachable. Please wait 30 seconds and try again.");
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
   }
   if (!res.ok) {
     let message =
@@ -52,7 +60,7 @@ export const api = {
     }),
 
   // Shop Auth (HttpOnly cookie session)
-  getShopSession: () => request("/api/auth/session"),
+  getShopSession: (timeoutMs = 3500) => request("/api/auth/session", { timeoutMs }),
   loginShop: (shopName, password) =>
     request("/api/auth/login", {
       method: "POST",

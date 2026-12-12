@@ -159,7 +159,7 @@ export const TopNav = ({
                       ? "Click to sync pending offline changes now"
                       : "Connected and synced"
               }
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-label text-label-sm transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border font-label text-label-sm transition-colors ${
                 syncStatus.syncing
                   ? "border-light-primary/40 bg-light-primary/10 text-light-primary"
                   : !syncStatus.isOnline
