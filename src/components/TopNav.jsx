@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 const NAV_ITEMS = [
   { id: "catalog", label: "Catalog" },
   { id: "inventory", label: "Inventory" },
@@ -35,6 +35,22 @@ export const TopNav = ({
 }) => {
   const isBilling = activeTab === "billing";
   const visibleNavItems = NAV_ITEMS.filter((item) => visibleTabs?.[item.id] !== false);
+  const [clockNow, setClockNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const formattedDate = clockNow.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric"
+  });
+  const formattedTime = clockNow.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true
+  });
   const [modalOpen, setModalOpen] = useState(false);
   const [nameInput, setNameInput] = useState(brand?.name || "Folio");
   const [iconInput, setIconInput] = useState(brand?.icon || "inventory_2");
@@ -128,6 +144,18 @@ export const TopNav = ({
         </div>
 
         <div className="flex items-center gap-gutter-sm shrink-0">
+          <div
+            title={clockNow.toLocaleString()}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-mono text-mono-sm tabular-nums whitespace-nowrap shrink-0"
+          >
+            <span className="material-symbols-outlined text-[15px] text-light-primary shrink-0" aria-hidden="true">
+              schedule
+            </span>
+            <span>{formattedDate}</span>
+            <span className="text-light-outline-variant" aria-hidden="true">·</span>
+            <span>{formattedTime}</span>
+          </div>
+
           {onInstallApp && (
             <button
               type="button"
