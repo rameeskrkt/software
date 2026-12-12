@@ -38,7 +38,61 @@ import {
 } from "./store/storefrontSlice";
 import { subscribeToStateEvents } from "./utils/api";
 import { triggerFileDownload } from "./utils/export";
+import { usePwaInstall } from "./utils/pwaInstall";
 import { applyUiTheme } from "./utils/theme";
+
+function PwaInstallHelpModal({ open, onClose }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+      <div className="max-w-md w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant shadow-lg p-6 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[20px]">install_desktop</span>
+            </span>
+            <div>
+              <h2 className="font-headline text-title-md text-light-on-surface">
+                Install App to Windows
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Use Folio as a standalone desktop app (works offline)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[20px]">close</span>
+          </button>
+        </div>
+        <ol className="list-decimal list-inside space-y-2 font-body text-body-sm text-light-on-surface">
+          <li>
+            Click the <strong>Install</strong> icon on the right side of your Chrome or Edge address bar.
+          </li>
+          <li>
+            Or click the browser menu (<strong>⋮</strong>) → <strong>Cast, save, and share</strong> →{" "}
+            <strong>Install page as app</strong> (in Edge: <strong>Apps</strong> →{" "}
+            <strong>Install this site as an app</strong>).
+          </li>
+          <li>Confirm <strong>Install</strong> to pin the app icon to your Windows desktop &amp; Start Menu.</li>
+        </ol>
+        <div className="flex justify-end pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md cursor-pointer"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const BANNER_STYLES = {
   info: "bg-light-secondary text-light-on-secondary",
@@ -79,6 +133,7 @@ export default function App() {
 
   const toastTimerRef = useRef(null);
   const customerInputRef = useRef(null);
+  const pwa = usePwaInstall();
 
   const showToast = useCallback(
     (msg) => {
@@ -361,7 +416,26 @@ export default function App() {
               {loginBusy ? "Signing In..." : "Sign In"}
             </button>
           </form>
+
+          {!pwa.installed && (
+            <div className="pt-3 border-t border-light-outline-variant/60 flex items-center justify-between gap-3">
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Install for offline desktop billing
+              </span>
+              <button
+                type="button"
+                onClick={pwa.triggerInstall}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer shrink-0"
+              >
+                <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                  install_desktop
+                </span>
+                <span>Install App</span>
+              </button>
+            </div>
+          )}
         </div>
+        <PwaInstallHelpModal open={pwa.showHelpModal} onClose={pwa.closeHelpModal} />
       </div>
     );
   }
@@ -482,6 +556,7 @@ export default function App() {
           syncing,
           onSyncNow: () => dispatch(syncOfflineQueueThunk({ silent: false }))
         }}
+        onInstallApp={!pwa.installed ? pwa.triggerInstall : null}
       />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-page-margin py-gutter-xl pb-24">
@@ -574,6 +649,8 @@ export default function App() {
           <span className="font-body text-body-md">{toastMsg}</span>
         </div>
       )}
+
+      <PwaInstallHelpModal open={pwa.showHelpModal} onClose={pwa.closeHelpModal} />
     </div>
   );
 }

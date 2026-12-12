@@ -4,6 +4,7 @@ import { Provider } from "react-redux";
 import App from "./App.jsx";
 import "./index.css";
 import { store } from "./store/store.js";
+import { initPwaInstallListener } from "./utils/pwaInstall.js";
 
 const IS_PUBLIC_ONLY = import.meta.env.VITE_PUBLIC_ONLY === "true";
 const BackendControlWebsite = IS_PUBLIC_ONLY
@@ -56,6 +57,7 @@ if (
   "serviceWorker" in navigator &&
   !isBackendPath(window.location.pathname)
 ) {
+  initPwaInstallListener();
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   });

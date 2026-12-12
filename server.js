@@ -1446,7 +1446,17 @@ app.delete("/api/logs", requireAdmin, (req, res) => {
 
 // Serve built frontend (hide /admin & /backend completely in PUBLIC_ONLY mode)
 if (fs.existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR));
+  app.use(
+    express.static(DIST_DIR, {
+      setHeaders(res, filePath) {
+        if (filePath.endsWith(".webmanifest")) {
+          res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+        } else if (path.basename(filePath) === "sw.js") {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        }
+      }
+    })
+  );
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api")) return next();
     if (

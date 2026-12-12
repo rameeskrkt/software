@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "Folio — Product Catalog & Billing",
   "short_name": "Folio POS",
   "description": "Offline-ready product catalog, inventory, pricing, and billing workspace.",
@@ -7,6 +8,7 @@
   "display": "standalone",
   "background_color": "#FAF8F5",
   "theme_color": "#972B16",
+  "categories": ["business", "productivity"],
   "icons": [
     {
       "src": "/icon-192.png",
