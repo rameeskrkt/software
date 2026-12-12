@@ -41,8 +41,10 @@ import { triggerFileDownload } from "./utils/export";
 import { usePwaInstall } from "./utils/pwaInstall";
 import { applyUiTheme } from "./utils/theme";
 
-function PwaInstallHelpModal({ open, onClose }) {
+function PwaInstallHelpModal({ open, onClose, canPrompt, onPromptInstall }) {
   if (!open) return null;
+  const swControlling =
+    typeof navigator !== "undefined" && Boolean(navigator.serviceWorker?.controller);
   return (
     <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
       <div className="max-w-md w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant shadow-lg p-6 space-y-4">
@@ -69,6 +71,22 @@ function PwaInstallHelpModal({ open, onClose }) {
             <span className="material-symbols-outlined text-[20px]">close</span>
           </button>
         </div>
+        <div
+          className={`px-3 py-2 rounded text-body-sm flex items-center gap-2 ${
+            swControlling
+              ? "bg-success-container text-on-success-container"
+              : "bg-warning-container text-on-warning-container"
+          }`}
+        >
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            {swControlling ? "check_circle" : "sync"}
+          </span>
+          <span>
+            {swControlling
+              ? "Offline cache active — ready to install from browser bar or menu."
+              : "Click Refresh once to activate offline cache & browser install prompt."}
+          </span>
+        </div>
         <ol className="list-decimal list-inside space-y-2 font-body text-body-sm text-light-on-surface">
           <li>
             Click the <strong>Install</strong> icon on the right side of your Chrome or Edge address bar.
@@ -80,11 +98,36 @@ function PwaInstallHelpModal({ open, onClose }) {
           </li>
           <li>Confirm <strong>Install</strong> to pin the app icon to your Windows desktop &amp; Start Menu.</li>
         </ol>
-        <div className="flex justify-end pt-1">
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          {!swControlling && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-md cursor-pointer"
+            >
+              Refresh Page
+            </button>
+          )}
+          {canPrompt && (
+            <button
+              type="button"
+              onClick={async () => {
+                onClose();
+                await onPromptInstall?.();
+              }}
+              className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md cursor-pointer"
+            >
+              Install Now
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md cursor-pointer"
+            className={`px-4 py-2 rounded font-label text-label-md cursor-pointer ${
+              canPrompt
+                ? "border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface"
+                : "bg-light-primary hover:bg-light-primary-container text-light-on-primary"
+            }`}
           >
             Got it
           </button>
@@ -435,7 +478,12 @@ export default function App() {
             </div>
           )}
         </div>
-        <PwaInstallHelpModal open={pwa.showHelpModal} onClose={pwa.closeHelpModal} />
+        <PwaInstallHelpModal
+          open={pwa.showHelpModal}
+          onClose={pwa.closeHelpModal}
+          canPrompt={pwa.canPrompt}
+          onPromptInstall={pwa.triggerInstall}
+        />
       </div>
     );
   }
@@ -650,7 +698,12 @@ export default function App() {
         </div>
       )}
 
-      <PwaInstallHelpModal open={pwa.showHelpModal} onClose={pwa.closeHelpModal} />
+      <PwaInstallHelpModal
+          open={pwa.showHelpModal}
+          onClose={pwa.closeHelpModal}
+          canPrompt={pwa.canPrompt}
+          onPromptInstall={pwa.triggerInstall}
+        />
     </div>
   );
 }

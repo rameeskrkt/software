@@ -10,6 +10,20 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      window.__folioInstallPrompt = null;
+      window.__folioAppInstalled = false;
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__folioInstallPrompt = e;
+        window.dispatchEvent(new CustomEvent("folio:install-ready"));
+      });
+      window.addEventListener("appinstalled", function () {
+        window.__folioInstallPrompt = null;
+        window.__folioAppInstalled = true;
+        window.dispatchEvent(new CustomEvent("folio:install-ready"));
+      });
+    </script>
     <title>Folio — Product Catalog &amp; Billing</title>
     <meta
       name="description"
