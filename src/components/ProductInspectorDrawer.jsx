@@ -49,7 +49,7 @@ export const ProductInspectorDrawer = ({
   onDelete
 }) => {
   const [name, setName] = useState("");
-  const [sku, setSku] = useState(nextSku || "FOL-NEW-001");
+  const [sku, setSku] = useState(nextSku || "SKU-1001");
   const [category, setCategory] = useState("Ceramics");
   const [cost, setCost] = useState("20.00");
   const [retail, setRetail] = useState("55.00");
@@ -76,7 +76,7 @@ export const ProductInspectorDrawer = ({
       setImage(product.image);
     } else {
       setName("");
-      setSku(nextSku || "FOL-NEW-001");
+      setSku(nextSku || "SKU-1001");
       setCategory("Ceramics");
       setCost("20.00");
       setRetail("55.00");
@@ -127,7 +127,7 @@ export const ProductInspectorDrawer = ({
     onSave(
       {
         name: trimmedName,
-        sku: sku.trim().toUpperCase() || "FOL-NEW-001",
+        sku: sku.trim().toUpperCase() || "SKU-1001",
         category,
         cost: parsedCost,
         retail: parsedRetail,
@@ -199,7 +199,7 @@ export const ProductInspectorDrawer = ({
     required
     value={sku}
     onChange={(e) => setSku(e.target.value)}
-    placeholder="FOL-CER-014"
+    placeholder="SKU-1001"
     className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface font-mono text-mono-sm border border-light-outline-variant focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
   />
             </label>

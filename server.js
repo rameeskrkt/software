@@ -1963,13 +1963,16 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
   const nextBrand = req.body?.brand || req.body;
   db.brand = {
     ...db.brand,
-    name: String(nextBrand?.name || "Barkuva").trim() || "Barkuva",
+    name:
+      nextBrand?.name !== undefined
+        ? String(nextBrand.name).trim()
+        : db.brand.name ?? "Barkuva",
     icon: nextBrand?.icon || "inventory_2",
     logoImage: nextBrand?.logoImage ?? db.brand.logoImage ?? "",
     tagline: nextBrand?.tagline ?? db.brand.tagline ?? "Product Catalog & Billing",
     customized: nextBrand?.customized !== undefined ? Boolean(nextBrand.customized) : true
   };
-  commitAndBroadcast(req.auth.role, `Updated brand to "${db.brand.name}"`);
+  commitAndBroadcast(req.auth.role, `Updated brand${db.brand.name ? ` to "${db.brand.name}"` : " logo"}`);
   res.json({ ok: true, brand: db.brand });
 });
 
@@ -2004,7 +2007,7 @@ app.post("/api/products", requireWriteAccess, (req, res) => {
     id: entry.id || Date.now(),
     name: String(entry.name).trim(),
     category: entry.category || "Ceramics",
-    sku: entry.sku || `FOL-NEW-${String(db.products.length + 1).padStart(3, "0")}`,
+    sku: entry.sku || `SKU-${1000 + db.products.length + 1}`,
     variants: Number(entry.variants) || 1,
     cost: Number(entry.cost) || 0,
     retail: Number(entry.retail) || 0,

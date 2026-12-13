@@ -662,7 +662,7 @@ export const updateBrandThunk = createAsyncThunk(
   "storefront/updateBrand",
   async (nextBrand, { dispatch, getState }) => {
     dispatch(setBrandLocal(nextBrand));
-    dispatch(setToast(`Updated brand to "${nextBrand.name}"`));
+    dispatch(setToast(nextBrand.name ? `Updated brand to "${nextBrand.name}"` : "Updated brand logo"));
     await performMutation(dispatch, getState, "updateBrand", { brand: nextBrand });
   }
 );

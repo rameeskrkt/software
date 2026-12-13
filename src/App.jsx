@@ -295,16 +295,18 @@ export default function App() {
     applyUiTheme(uiConfig?.theme);
   }, [uiConfig]);
 
-  const activeShopName =
-    brand?.customized || (brand?.name && brand.name !== "Barkuva")
-      ? brand.name || "Barkuva"
+  const activeShopName = brand?.customized
+    ? brand.name ?? ""
+    : brand?.name && brand.name !== "Barkuva"
+      ? brand.name
       : currentUser?.shopName || brand.name || "Barkuva";
 
   useEffect(() => {
-    document.title = `${activeShopName} — ${brand.tagline || "Product Catalog & Billing"}`;
+    const titlePrefix = activeShopName || currentUser?.shopName || "Barkuva";
+    document.title = `${titlePrefix} — ${brand.tagline || "Product Catalog & Billing"}`;
     const link = document.getElementById("app-favicon");
     if (link) link.setAttribute("href", brand?.logoImage || "/favicon.svg");
-  }, [brand.tagline, brand?.logoImage, activeShopName]);
+  }, [brand.tagline, brand?.logoImage, activeShopName, currentUser?.shopName]);
 
   const loadAuthConfig = useCallback(() => {
     setAuthConfigError(false);
@@ -525,15 +527,15 @@ export default function App() {
   };
 
   const nextAutoSku = (() => {
-    let maxNum = 0;
+    let maxNum = 1000;
     for (const p of products) {
-      const m = String(p.sku || "").match(/FOL-NEW-(\d+)/i);
+      const m = String(p.sku || "").match(/SKU-(\d+)/i);
       if (m) {
         const n = parseInt(m[1], 10);
         if (n > maxNum) maxNum = n;
       }
     }
-    return `FOL-NEW-${String(maxNum + 1).padStart(3, "0")}`;
+    return `SKU-${maxNum + 1}`;
   })();
 
   const handlePrimaryAction = () => {

@@ -75,12 +75,12 @@ export const TopNav = ({
     hour12: true
   });
   const [modalOpen, setModalOpen] = useState(false);
-  const [nameInput, setNameInput] = useState(brand?.name || "Barkuva");
+  const [nameInput, setNameInput] = useState(brand?.name ?? "");
   const [iconInput, setIconInput] = useState(brand?.icon || "inventory_2");
   const [logoImageInput, setLogoImageInput] = useState(brand?.logoImage || "");
   const openModal = () => {
     if (!showBrandCustomizer) return;
-    setNameInput(brand?.name || "Barkuva");
+    setNameInput(brand?.name ?? "");
     setIconInput(brand?.icon || "inventory_2");
     setLogoImageInput(brand?.logoImage || "");
     setModalOpen(true);
@@ -97,7 +97,7 @@ export const TopNav = ({
   const handleSaveBrand = (e) => {
     e.preventDefault();
     onUpdateBrand({
-      name: nameInput.trim() || "Barkuva",
+      name: nameInput.trim(),
       icon: iconInput || "inventory_2",
       logoImage: logoImageInput,
       customized: true
@@ -141,7 +141,11 @@ export const TopNav = ({
                 {brand?.icon || "inventory_2"}
               </span>
             </span>}
-            <span className="font-headline text-title-md sm:text-title-lg text-light-on-surface max-w-[120px] sm:max-w-[200px] truncate">{brand?.name || "Barkuva"}</span>
+            {brand?.name && (
+              <span className="font-headline text-title-md sm:text-title-lg text-light-on-surface max-w-[120px] sm:max-w-[200px] truncate">
+                {brand.name}
+              </span>
+            )}
           </button>
         </div>
 
@@ -299,7 +303,7 @@ export const TopNav = ({
     type="text"
     value={nameInput}
     onChange={(e) => setNameInput(e.target.value)}
-    placeholder="Enter your store name"
+    placeholder="Leave empty for logo-only"
     className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
   />
             </label>
