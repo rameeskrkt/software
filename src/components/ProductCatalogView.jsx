@@ -259,23 +259,43 @@ export const ProductCatalogView = ({
   })}
         </div>
 
-        <div className="flex items-center gap-gutter-sm">
-          <label className="relative flex items-center w-full sm:w-80">
-            <span className="sr-only font-label text-label-md">Search products</span>
+        <div className="flex items-center gap-gutter-sm w-full lg:w-auto">
+          <div className="relative flex items-center w-full sm:w-84">
+            <label htmlFor="catalog-product-search" className="sr-only font-label text-label-md">
+              Search products
+            </label>
             <span
-    className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
-    aria-hidden="true"
-  >
+              className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
+              aria-hidden="true"
+            >
               search
             </span>
             <input
-    type="search"
-    value={searchQuery}
-    onChange={(e) => setSearchQuery(e.target.value)}
-    placeholder="Search product name or SKU..."
-    className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change"
-  />
-          </label>
+              id="catalog-product-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search product name or SKU..."
+              className="w-full h-10 pl-9 pr-24 rounded-md bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant/80 border border-light-outline-variant hover:border-light-outline text-body-md focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/15 transition-all"
+            />
+            {searchQuery && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded bg-light-surface-container-low font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                  {filteredProducts.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear product search"
+                  className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface cursor-pointer transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
