@@ -13,6 +13,8 @@ const initialState = {
   persistentDb: true,
   connected: false,
   adminOnlineCount: 0,
+  adminSessions: [],
+  onlineShopSessions: [],
   oneTimeReveal: null,
   errorMsg: "",
   toast: ""
@@ -149,6 +151,12 @@ const adminSlice = createSlice({
       if (typeof serverState.adminOnlineCount === "number") {
         state.adminOnlineCount = serverState.adminOnlineCount;
       }
+      if (Array.isArray(serverState.adminSessions)) {
+        state.adminSessions = serverState.adminSessions;
+      }
+      if (Array.isArray(serverState.onlineShopSessions)) {
+        state.onlineShopSessions = serverState.onlineShopSessions;
+      }
     }
   },
   extraReducers: (builder) => {
@@ -180,6 +188,8 @@ const adminSlice = createSlice({
         state.shops = [];
         state.loginRequests = [];
         state.adminOnlineCount = 0;
+        state.adminSessions = [];
+        state.onlineShopSessions = [];
         state.oneTimeReveal = null;
       })
       .addCase(fetchAdminState.fulfilled, (state, action) => {
@@ -190,6 +200,12 @@ const adminSlice = createSlice({
         if (Array.isArray(data?.loginRequests)) state.loginRequests = data.loginRequests;
         if (typeof data?.adminOnlineCount === "number") {
           state.adminOnlineCount = data.adminOnlineCount;
+        }
+        if (Array.isArray(data?.adminSessions)) {
+          state.adminSessions = data.adminSessions;
+        }
+        if (Array.isArray(data?.onlineShopSessions)) {
+          state.onlineShopSessions = data.onlineShopSessions;
         }
       })
       .addCase(fetchAdminState.rejected, (state, action) => {

@@ -532,6 +532,61 @@ async function initDatabase() {
 
 const sseClients = new Map(); // res -> { role: "admin" | "shop", shopId: string | null, pv: number | null }
 
+function formatDisplayIp(rawIp) {
+  let ip = String(rawIp || "").trim();
+  if (ip.includes(",")) ip = ip.split(",")[0].trim();
+  if (ip.startsWith("::ffff:")) ip = ip.slice(7);
+  if (ip === "::1" || ip === "127.0.0.1") return "127.0.0.1 (Local)";
+  return ip || "Unknown";
+}
+
+function parseDeviceInfo(req) {
+  const ua = String(req.headers["user-agent"] || "");
+  const model = String(req.headers["sec-ch-ua-model"] || "")
+    .replace(/^"|"$/g, "")
+    .trim();
+
+  let deviceType = "desktop";
+  let os = "Unknown Device";
+
+  if (/iPad/i.test(ua)) {
+    deviceType = "tablet";
+    os = "iPad";
+  } else if (/iPhone/i.test(ua)) {
+    deviceType = "mobile";
+    os = "iPhone";
+  } else if (/Android/i.test(ua)) {
+    deviceType = /Mobile/i.test(ua) ? "mobile" : "tablet";
+    os = deviceType === "mobile" ? "Android Phone" : "Android Tablet";
+  } else if (/Windows NT 10\.0/i.test(ua)) {
+    os = "Windows PC";
+  } else if (/Windows/i.test(ua)) {
+    os = "Windows PC";
+  } else if (/CrOS/i.test(ua)) {
+    os = "Chromebook";
+  } else if (/Macintosh|Mac OS X/i.test(ua)) {
+    os = "Mac";
+  } else if (/Linux/i.test(ua)) {
+    os = "Linux PC";
+  }
+
+  let browser = "Browser";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+  else if (/SamsungBrowser\//i.test(ua)) browser = "Samsung Internet";
+  else if (/Firefox\//i.test(ua)) browser = "Firefox";
+  else if (/Chrome\/|CriOS\//i.test(ua)) browser = "Chrome";
+  else if (/Safari\//i.test(ua)) browser = "Safari";
+
+  const osLabel = model ? `${os} (${model})` : os;
+  return {
+    deviceType,
+    os: osLabel,
+    browser,
+    deviceName: `${osLabel} · ${browser}`
+  };
+}
+
 function getOnlineShopIds() {
   const online = new Set();
   for (const meta of sseClients.values()) {
@@ -546,6 +601,45 @@ function getAdminOnlineCount() {
     if (meta?.role === "admin") count += 1;
   }
   return count;
+}
+
+function getAdminSessionsList() {
+  const list = [];
+  for (const meta of sseClients.values()) {
+    if (meta?.role !== "admin") continue;
+    list.push({
+      id: meta.id,
+      ip: meta.ip || "Unknown",
+      deviceName: meta.deviceName || "Unknown Device",
+      deviceType: meta.deviceType || "desktop",
+      os: meta.os || "Unknown",
+      browser: meta.browser || "Browser",
+      connectedAt: meta.connectedAt || null
+    });
+  }
+  return list.sort((a, b) => Date.parse(b.connectedAt || 0) - Date.parse(a.connectedAt || 0));
+}
+
+function getOnlineShopSessionsList() {
+  const list = [];
+  const shopMap = new Map((db.shops || []).map((s) => [s.id, s]));
+  for (const meta of sseClients.values()) {
+    if (meta?.role !== "shop" || !meta?.shopId) continue;
+    const shop = shopMap.get(meta.shopId);
+    list.push({
+      id: meta.id,
+      shopId: meta.shopId,
+      shopName: shop?.shopName || "Unknown Shop",
+      email: shop?.email || "",
+      ip: meta.ip || "Unknown",
+      deviceName: meta.deviceName || "Unknown Device",
+      deviceType: meta.deviceType || "desktop",
+      os: meta.os || "Unknown",
+      browser: meta.browser || "Browser",
+      connectedAt: meta.connectedAt || null
+    });
+  }
+  return list.sort((a, b) => Date.parse(b.connectedAt || 0) - Date.parse(a.connectedAt || 0));
 }
 
 function isShopBlockedNow(shop) {
@@ -646,7 +740,9 @@ function getAdminStatePayload() {
     loginRequests: toAdminLoginRequests(),
     persistentDb: Boolean(pgPool),
     clientsCount: sseClients.size,
-    adminOnlineCount: getAdminOnlineCount()
+    adminOnlineCount: getAdminOnlineCount(),
+    adminSessions: getAdminSessionsList(),
+    onlineShopSessions: getOnlineShopSessionsList()
   };
 }
 
@@ -1261,23 +1357,47 @@ app.get("/api/state", requireAuthenticated, (req, res) => {
 app.get("/api/events", (req, res) => {
   const wantAdmin = req.query?.scope === "admin";
   let clientMeta = null;
+  const deviceInfo = parseDeviceInfo(req);
+  const clientIp = formatDisplayIp(getClientIp(req));
+  const sessionId = crypto.randomUUID();
+  const connectedAt = new Date().toISOString();
 
   if (wantAdmin) {
     const admin = getAdminSession(req);
     if (!admin) return res.status(401).json({ error: "Admin authentication required." });
-    clientMeta = { role: "admin", shopId: null, pv: null };
+    clientMeta = {
+      id: sessionId,
+      role: "admin",
+      shopId: null,
+      pv: null,
+      ip: clientIp,
+      ...deviceInfo,
+      connectedAt
+    };
   } else {
     const shopSession = getShopSession(req);
     if (shopSession) {
       clientMeta = {
+        id: sessionId,
         role: "shop",
         shopId: shopSession.shop.id,
-        pv: shopSession.shop.passwordVersion || 1
+        pv: shopSession.shop.passwordVersion || 1,
+        ip: clientIp,
+        ...deviceInfo,
+        connectedAt
       };
     } else {
       const admin = getAdminSession(req);
       if (!admin) return res.status(401).json({ error: "Authentication required." });
-      clientMeta = { role: "admin", shopId: null, pv: null };
+      clientMeta = {
+        id: sessionId,
+        role: "admin",
+        shopId: null,
+        pv: null,
+        ip: clientIp,
+        ...deviceInfo,
+        connectedAt
+      };
     }
   }
 
@@ -1291,7 +1411,9 @@ app.get("/api/events", (req, res) => {
 
   const initialState =
     clientMeta.role === "admin" ? getAdminStatePayload() : getShopStatePayload(clientMeta.shopId);
-  res.write(`data: ${JSON.stringify({ type: "connected", state: initialState })}\n\n`);
+  res.write(
+    `data: ${JSON.stringify({ type: "connected", sessionId: clientMeta.id, state: initialState })}\n\n`
+  );
 
   if (clientMeta.role === "shop" || clientMeta.role === "admin") {
     broadcastAdminPresence(clientMeta.role === "admin" ? res : null);

@@ -55,6 +55,8 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     persistentDb,
     connected,
     adminOnlineCount,
+    adminSessions,
+    onlineShopSessions,
     errorMsg,
     toast
   } = useSelector((s) => s.admin);
@@ -72,6 +74,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [requestShopNames, setRequestShopNames] = useState({});
   const [respondingId, setRespondingId] = useState(null);
   const [clockNow, setClockNow] = useState(() => new Date());
+  const [currentSessionId, setCurrentSessionId] = useState("");
 
   const toastTimerRef = useRef(null);
 
@@ -121,6 +124,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
     const unsub = subscribeToStateEvents(
       (msg) => {
+        if (msg?.sessionId) setCurrentSessionId(msg.sessionId);
         if (msg?.state) dispatch(applyAdminSseState(msg.state));
       },
       (isUp) => {
@@ -171,6 +175,16 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     const blocked = shops.filter((s) => s.blocked).length;
     return { total, online, blocked };
   }, [shops]);
+
+  const distinctAdminIps = useMemo(() => {
+    return new Set((adminSessions || []).map((s) => s.ip).filter(Boolean)).size;
+  }, [adminSessions]);
+
+  const deviceIconName = (deviceType) => {
+    if (deviceType === "mobile") return "smartphone";
+    if (deviceType === "tablet") return "tablet_mac";
+    return "computer";
+  };
 
   const filteredShops = useMemo(() => {
     const q = shopSearch.trim().toLowerCase();
@@ -444,15 +458,21 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             <div
               className="hidden md:inline-flex items-center rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-[12px] whitespace-nowrap shrink-0 divide-x divide-light-outline-variant/70"
             >
-              <span
-                title={`${adminOnlineCount} user(s) currently have the Admin Dashboard open`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 tabular-nums"
+              <button
+                type="button"
+                onClick={() => setActiveSection("sessions")}
+                title={`${adminOnlineCount} user(s) currently have the Admin Dashboard open — click to view device & IP details`}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 tabular-nums transition-colors cursor-pointer rounded-l-md ${
+                  activeSection === "sessions"
+                    ? "bg-light-primary/15 text-light-primary font-semibold"
+                    : "hover:bg-light-surface-container"
+                }`}
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true" />
                 <span>
                   Backend On: <strong>{adminOnlineCount}</strong>
                 </span>
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -521,10 +541,16 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
         {/* Mobile Clock & Active Users Strip */}
         <div className="flex md:hidden flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-1.5 border-t border-light-outline-variant/60 bg-light-surface-container-low/50 text-[11px] font-label text-light-on-surface-variant">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-            <span className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveSection("sessions")}
+              className={`inline-flex items-center gap-1 cursor-pointer hover:text-light-on-surface ${
+                activeSection === "sessions" ? "text-light-primary font-semibold" : ""
+              }`}
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true" />
               Backend On: <strong className="text-light-on-surface">{adminOnlineCount}</strong>
-            </span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -560,6 +586,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
           {[
             { id: "shops", label: "Shops", icon: "storefront", count: stats.total },
             { id: "requests", label: "Requests", icon: "mark_email_unread", count: pendingRequests.length, highlight: pendingRequests.length > 0 },
+            { id: "sessions", label: "Live Devices", icon: "devices", count: adminOnlineCount },
             { id: "payments", label: "Payments", icon: "event_busy", count: stats.blocked },
             { id: "messages", label: "Messages", icon: "campaign", count: 0 }
           ].map((item) => {
@@ -708,6 +735,37 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                   </span>
                   {!sidebarCollapsed && <span className="truncate">UI Messages</span>}
                 </span>
+              </button>
+            </div>
+
+            {/* Group: MONITOR */}
+            <div className="flex flex-col gap-1">
+              {!sidebarCollapsed && (
+                <div className="px-2.5 pb-1 font-mono text-[11px] tracking-wider uppercase text-light-on-surface-variant">
+                  Monitor
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveSection("sessions")}
+                title="Live Devices & IPs"
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md font-label text-label-md transition-colors cursor-pointer ${
+                  activeSection === "sessions"
+                    ? "bg-light-primary/12 text-light-primary font-semibold"
+                    : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[19px] shrink-0" aria-hidden="true">
+                    devices
+                  </span>
+                  {!sidebarCollapsed && <span className="truncate">Live Devices</span>}
+                </span>
+                {!sidebarCollapsed && (
+                  <span className="px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-[11px] text-light-on-surface tabular-nums">
+                    {adminOnlineCount}
+                  </span>
+                )}
               </button>
             </div>
           </div>
@@ -1416,6 +1474,189 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                   })}
                 </div>
               )}
+            </>
+          )}
+
+          {activeSection === "sessions" && (
+            <>
+              <header>
+                <h1 className="font-headline text-headline-md text-light-on-surface">
+                  Live Devices &amp; Active IPs
+                </h1>
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Real-time count, device names, and IP addresses of everyone currently keeping Backend or Storefront open.
+                </p>
+              </header>
+
+              <section className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-primary/40 p-4 flex items-center justify-between">
+                  <div>
+                    <div className="font-label text-label-sm text-light-on-surface-variant">
+                      Backend On (Admins)
+                    </div>
+                    <div className="font-headline text-headline-md text-light-on-surface tabular-nums mt-1">
+                      {adminOnlineCount}
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-light-primary text-[22px]">
+                    devices
+                  </span>
+                </div>
+
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 flex items-center justify-between">
+                  <div>
+                    <div className="font-label text-label-sm text-light-on-surface-variant">
+                      Unique Backend IPs
+                    </div>
+                    <div className="font-headline text-headline-md text-light-on-surface tabular-nums mt-1">
+                      {distinctAdminIps}
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-light-primary text-[22px]">
+                    lan
+                  </span>
+                </div>
+
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 flex items-center justify-between">
+                  <div>
+                    <div className="font-label text-label-sm text-light-on-surface-variant">
+                      Storefront Users On
+                    </div>
+                    <div className="font-headline text-headline-md text-success tabular-nums mt-1">
+                      {onlineShopSessions.length}
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-success text-[22px]">
+                    wifi
+                  </span>
+                </div>
+              </section>
+
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-headline text-title-md text-light-on-surface">
+                    Backend Active Sessions ({adminSessions.length})
+                  </h2>
+                </div>
+
+                {adminSessions.length === 0 ? (
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-8 text-center text-body-md text-light-on-surface-variant">
+                    Connecting live backend session stream...
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {adminSessions.map((sess) => {
+                      const isSelf = currentSessionId && sess.id === currentSessionId;
+                      return (
+                        <article
+                          key={sess.id}
+                          className={`rounded-md border p-4 bg-light-surface-container-lowest flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            isSelf ? "border-light-primary/50" : "border-light-outline-variant"
+                          }`}
+                        >
+                          <div className="flex items-start sm:items-center gap-3 min-w-0">
+                            <span className="w-10 h-10 rounded-md bg-light-surface-container-low text-light-primary flex items-center justify-center shrink-0">
+                              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                                {deviceIconName(sess.deviceType)}
+                              </span>
+                            </span>
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="font-headline text-title-md text-light-on-surface">
+                                  {sess.deviceName}
+                                </h3>
+                                {isSelf && (
+                                  <span className="px-2 py-0.5 rounded-full bg-light-primary/12 text-light-primary font-label text-label-sm">
+                                    This Device
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-success" />
+                                  Active
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-light-on-surface-variant">
+                                <span className="inline-flex items-center gap-1 font-mono text-light-on-surface">
+                                  <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                                    public
+                                  </span>
+                                  IP: {sess.ip}
+                                </span>
+                                <span>OS: {sess.os}</span>
+                                <span>Browser: {sess.browser}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-body-sm text-light-on-surface-variant sm:text-right shrink-0">
+                            <div>Opened: {formatDateTime(sess.connectedAt)}</div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="space-y-3 pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-headline text-title-md text-light-on-surface">
+                    Storefront Online Devices ({onlineShopSessions.length})
+                  </h2>
+                </div>
+
+                {onlineShopSessions.length === 0 ? (
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-8 text-center text-body-md text-light-on-surface-variant">
+                    No shops are currently online on the storefront.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {onlineShopSessions.map((sess) => (
+                      <article
+                        key={sess.id}
+                        className="rounded-md border border-light-outline-variant p-4 bg-light-surface-container-lowest flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start sm:items-center gap-3 min-w-0">
+                          <span className="w-10 h-10 rounded-md bg-success-container/60 text-on-success-container flex items-center justify-center shrink-0">
+                            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                              {deviceIconName(sess.deviceType)}
+                            </span>
+                          </span>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-headline text-title-md text-light-on-surface">
+                                {sess.shopName}
+                              </h3>
+                              {sess.email && (
+                                <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                                  {sess.email}
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                                <span className="w-1.5 h-1.5 rounded-full bg-success" />
+                                Online
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-light-on-surface-variant">
+                              <span>Device: <strong className="text-light-on-surface font-medium">{sess.deviceName}</strong></span>
+                              <span className="inline-flex items-center gap-1 font-mono text-light-on-surface">
+                                <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                                  public
+                                </span>
+                                IP: {sess.ip}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-body-sm text-light-on-surface-variant sm:text-right shrink-0">
+                          <div>Connected: {formatDateTime(sess.connectedAt)}</div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </section>
             </>
           )}
         </main>
