@@ -685,11 +685,15 @@ export default function App() {
                         </p>
                       </div>
                     ) : (
-                      <div className="relative">
+                      <div className="relative min-h-[44px]">
                         <div
                           ref={googleBtnContainerRef}
-                          className={`min-h-[44px] flex items-center ${
-                            requestBusy || loginBusy ? "opacity-60 pointer-events-none" : ""
+                          className={`min-h-[44px] flex items-center transition-opacity ${
+                            !loginShopName.trim()
+                              ? "opacity-0 pointer-events-none"
+                              : requestBusy || loginBusy
+                                ? "opacity-60 pointer-events-none"
+                                : "opacity-100"
                           }`}
                         />
                         {!loginShopName.trim() && (
@@ -699,9 +703,12 @@ export default function App() {
                               setLocalFormError("Please enter your Shop Name first.");
                               shopNameInputRef.current?.focus();
                             }}
-                            className="absolute inset-0 z-10 w-full h-full rounded cursor-pointer bg-white/55 flex items-center justify-center text-body-sm font-label text-light-on-surface-variant hover:bg-white/40 transition-colors"
+                            className="absolute inset-0 z-10 w-full h-full rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container flex items-center justify-center gap-2 px-4 text-body-sm font-label text-light-on-surface-variant transition-colors cursor-pointer"
                           >
-                            Enter Shop Name above to continue with Google
+                            <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                              storefront
+                            </span>
+                            <span>Enter Shop Name above to enable Google Sign-In</span>
                           </button>
                         )}
                         {!gisReady && googleClientId && (
