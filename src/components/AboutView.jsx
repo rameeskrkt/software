@@ -1,4 +1,4 @@
-import barkuvaEmblem from "../assets/barkuva-emblem.jpg";
+import barkuvaEmblem from "../assets/barkuva-emblem.png";
 
 export const AboutView = ({ shopName = "" }) => {
   const companyName = "Barkuva";

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import barkuvaEmblem from "./assets/barkuva-emblem.jpg";
+import barkuvaEmblem from "./assets/barkuva-emblem.png";
 import paymentQrImg from "./assets/payment-qr.png";
+import shopHeroImg from "./assets/shop-hero.jpg";
 import { AboutView } from "./components/AboutView";
 import { BillingView } from "./components/BillingView";
 import { InventoryView } from "./components/InventoryView";
@@ -397,13 +398,13 @@ export default function App() {
           {/* Left Visual Theme Panel */}
           <div className="relative lg:col-span-6 min-h-72 lg:min-h-[620px] bg-light-surface-container overflow-hidden flex flex-col justify-end">
             <img
-              src="https://lh3.googleusercontent.com/aida/ALJJyrBYiDicS7jvVMQaMVMujPUWPZEeANJR8B9cxmG-0MmFSAMq0m6RSZe8Vbxy2r8EJgu-o-EVLiZPusMiTZUgKKddDVzmMyTrYoTEBmfE9Zc8xv4gwlk0l_OGZwl24eZjfdGRuJoT5nVztzOO0wXVTSB3NsN-J2dMgKowa9oKZWnEWl6zaUGibjFpG6UCE0lLHULzyW8Ne0BVJz5HZmAv1nk8KAL8BhXg5zV768fKcI97YLKTx6NO-WFQdCWsWg"
+              src={shopHeroImg}
               alt="Warm sunlit boutique shop counter with terracotta accents and modern point-of-sale display"
-              className="absolute inset-0 w-full h-full object-cover"
+              className="absolute inset-0 w-full h-full object-cover object-center"
             />
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-light-on-surface/85 via-light-on-surface/25 to-transparent"
+              className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"
             />
 
             <div className="relative z-10 p-gutter-xl flex flex-col gap-gutter-sm">
@@ -428,11 +429,11 @@ export default function App() {
           <div className="lg:col-span-6 p-gutter-lg sm:p-gutter-xl lg:p-section flex flex-col justify-between gap-gutter-xl bg-light-surface-container-lowest">
             <div className="flex flex-col gap-gutter-xl">
               {/* Brand & Screen Title */}
-              <header className="flex items-start gap-gutter-md">
+              <header className="flex items-center gap-gutter-md">
                 <img
                   src={barkuvaEmblem}
                   alt="Barkuva emblem"
-                  className="w-14 h-14 shrink-0 rounded-md bg-white border border-light-outline-variant p-0.5 object-contain"
+                  className="w-16 h-16 shrink-0 rounded-md bg-white border border-light-outline-variant p-1 object-contain"
                 />
 
                 <div className="flex flex-col gap-gutter-xs">
