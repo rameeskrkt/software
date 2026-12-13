@@ -622,51 +622,83 @@ function getOnlineShopIds() {
   return online;
 }
 
-function getAdminOnlineCount() {
-  let count = 0;
-  for (const meta of sseClients.values()) {
-    if (meta?.role === "admin") count += 1;
+function pruneDeadSseClients() {
+  for (const [res] of sseClients.entries()) {
+    if (res.writableEnded || res.destroyed) {
+      sseClients.delete(res);
+    }
   }
-  return count;
 }
 
 function getAdminSessionsList() {
-  const list = [];
+  pruneDeadSseClients();
+  const grouped = new Map();
   for (const meta of sseClients.values()) {
     if (meta?.role !== "admin") continue;
-    list.push({
-      id: meta.id,
-      ip: meta.ip || "Unknown",
-      deviceName: meta.deviceName || "Unknown Device",
-      deviceType: meta.deviceType || "desktop",
-      os: meta.os || "Unknown",
-      browser: meta.browser || "Browser",
-      connectedAt: meta.connectedAt || null
-    });
+    const ip = meta.ip || "Unknown";
+    const deviceName = meta.deviceName || "Unknown Device";
+    const key = `${ip}::${deviceName}`;
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, {
+        id: meta.id,
+        sessionIds: [meta.id],
+        ip,
+        deviceName,
+        deviceType: meta.deviceType || "desktop",
+        os: meta.os || "Unknown",
+        browser: meta.browser || "Browser",
+        connectedAt: meta.connectedAt || null
+      });
+    } else {
+      existing.sessionIds.push(meta.id);
+      if (Date.parse(meta.connectedAt || 0) >= Date.parse(existing.connectedAt || 0)) {
+        existing.id = meta.id;
+        existing.connectedAt = meta.connectedAt || existing.connectedAt;
+      }
+    }
   }
-  return list.sort((a, b) => Date.parse(b.connectedAt || 0) - Date.parse(a.connectedAt || 0));
+  return [...grouped.values()].sort(
+    (a, b) => Date.parse(b.connectedAt || 0) - Date.parse(a.connectedAt || 0)
+  );
+}
+
+function getAdminOnlineCount() {
+  return getAdminSessionsList().length;
 }
 
 function getOnlineShopSessionsList() {
-  const list = [];
+  pruneDeadSseClients();
+  const grouped = new Map();
   const shopMap = new Map((db.shops || []).map((s) => [s.id, s]));
   for (const meta of sseClients.values()) {
     if (meta?.role !== "shop" || !meta?.shopId) continue;
     const shop = shopMap.get(meta.shopId);
-    list.push({
-      id: meta.id,
-      shopId: meta.shopId,
-      shopName: shop?.shopName || "Unknown Shop",
-      email: shop?.email || "",
-      ip: meta.ip || "Unknown",
-      deviceName: meta.deviceName || "Unknown Device",
-      deviceType: meta.deviceType || "desktop",
-      os: meta.os || "Unknown",
-      browser: meta.browser || "Browser",
-      connectedAt: meta.connectedAt || null
-    });
+    const ip = meta.ip || "Unknown";
+    const deviceName = meta.deviceName || "Unknown Device";
+    const key = `${meta.shopId}::${ip}::${deviceName}`;
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, {
+        id: meta.id,
+        shopId: meta.shopId,
+        shopName: shop?.shopName || "Unknown Shop",
+        email: shop?.email || "",
+        ip,
+        deviceName,
+        deviceType: meta.deviceType || "desktop",
+        os: meta.os || "Unknown",
+        browser: meta.browser || "Browser",
+        connectedAt: meta.connectedAt || null
+      });
+    } else if (Date.parse(meta.connectedAt || 0) >= Date.parse(existing.connectedAt || 0)) {
+      existing.id = meta.id;
+      existing.connectedAt = meta.connectedAt || existing.connectedAt;
+    }
   }
-  return list.sort((a, b) => Date.parse(b.connectedAt || 0) - Date.parse(a.connectedAt || 0));
+  return [...grouped.values()].sort(
+    (a, b) => Date.parse(b.connectedAt || 0) - Date.parse(a.connectedAt || 0)
+  );
 }
 
 function isShopBlockedNow(shop) {
@@ -1104,27 +1136,32 @@ app.post("/api/admin/sessions/:id/revoke", requireAdmin, (req, res) => {
   }
 
   const [targetRes, targetMeta] = targetEntry;
+  const targetGroupKey = `${targetMeta.ip || "Unknown"}::${targetMeta.deviceName || "Unknown Device"}`;
   const isDifferentBrowserSession = targetMeta.sid && (!currentSid || targetMeta.sid !== currentSid);
 
   if (isDifferentBrowserSession) {
     revokeAdminSid(targetMeta.sid);
-    for (const [clientRes, meta] of [...sseClients.entries()]) {
-      if (meta?.role === "admin" && meta.sid === targetMeta.sid) {
-        try {
-          clientRes.write(`data: ${JSON.stringify({ type: "admin_session_revoked" })}\n\n`);
-          clientRes.end();
-        } catch {
-        }
-        sseClients.delete(clientRes);
+  }
+
+  for (const [clientRes, meta] of [...sseClients.entries()]) {
+    if (meta?.role !== "admin") continue;
+    if (keepSseId && meta.id === keepSseId) continue;
+    const metaGroupKey = `${meta.ip || "Unknown"}::${meta.deviceName || "Unknown Device"}`;
+    const sameRevokedSid = isDifferentBrowserSession && meta.sid === targetMeta.sid;
+    if (sameRevokedSid || metaGroupKey === targetGroupKey) {
+      const sidDifferent = meta.sid && (!currentSid || meta.sid !== currentSid);
+      if (sidDifferent) revokeAdminSid(meta.sid);
+      try {
+        clientRes.write(
+          `data: ${JSON.stringify({
+            type: sidDifferent ? "admin_session_revoked" : "admin_tab_closed"
+          })}\n\n`
+        );
+        clientRes.end();
+      } catch {
       }
+      sseClients.delete(clientRes);
     }
-  } else {
-    try {
-      targetRes.write(`data: ${JSON.stringify({ type: "admin_tab_closed" })}\n\n`);
-      targetRes.end();
-    } catch {
-    }
-    sseClients.delete(targetRes);
   }
 
   recordLog(

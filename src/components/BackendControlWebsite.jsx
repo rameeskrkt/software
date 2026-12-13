@@ -1549,7 +1549,14 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                   <h2 className="font-headline text-title-md text-light-on-surface">
                     Backend Active Sessions ({adminSessions.length})
                   </h2>
-                  {adminSessions.some((s) => s.id !== currentSessionId) && (
+                  {adminSessions.some(
+                    (s) =>
+                      !(
+                        currentSessionId &&
+                        (s.id === currentSessionId ||
+                          (Array.isArray(s.sessionIds) && s.sessionIds.includes(currentSessionId)))
+                      )
+                  ) && (
                     <button
                       type="button"
                       disabled={revokingId === "__all__"}
@@ -1575,7 +1582,11 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                 ) : (
                   <div className="space-y-2.5">
                     {adminSessions.map((sess) => {
-                      const isSelf = currentSessionId && sess.id === currentSessionId;
+                      const isSelf =
+                        currentSessionId &&
+                        (sess.id === currentSessionId ||
+                          (Array.isArray(sess.sessionIds) &&
+                            sess.sessionIds.includes(currentSessionId)));
                       return (
                         <article
                           key={sess.id}
