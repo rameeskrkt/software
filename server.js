@@ -50,7 +50,7 @@ const ADMIN_PASSWORD_RAW =
   })();
 
 export const DEFAULT_BRAND = {
-  name: "Folio",
+  name: "Kevantra",
   icon: "inventory_2",
   logoImage: "",
   tagline: "Product Catalog & Billing"
@@ -418,7 +418,13 @@ function sanitizeLoadedShops(rawShops) {
 }
 
 function hydrateParsedDb(parsed) {
-  const { clean: shops, migrated } = sanitizeLoadedShops(parsed?.shops);
+  const { clean: shops, migrated: shopsMigrated } = sanitizeLoadedShops(parsed?.shops);
+  const brand = { ...DEFAULT_BRAND, ...(parsed?.brand || {}) };
+  let brandMigrated = false;
+  if (brand.name === "Folio") {
+    brand.name = "Kevantra";
+    brandMigrated = true;
+  }
   const loaded = {
     version: 2,
     updatedAt: parsed?.updatedAt || new Date().toISOString(),
@@ -427,13 +433,13 @@ function hydrateParsedDb(parsed) {
     draftItems: Array.isArray(parsed?.draftItems)
       ? parsed.draftItems
       : structuredClone(INITIAL_DRAFT_ITEMS),
-    brand: { ...DEFAULT_BRAND, ...(parsed?.brand || {}) },
+    brand,
     gstSettings: { ...DEFAULT_GST, ...(parsed?.gstSettings || {}) },
     uiConfig: deepMergeUiConfig(parsed?.uiConfig),
     shops,
     activityLog: Array.isArray(parsed?.activityLog) ? parsed.activityLog.slice(0, 100) : []
   };
-  return { loaded, migrated };
+  return { loaded, migrated: shopsMigrated || brandMigrated };
 }
 
 let pgPool = null;
@@ -1168,7 +1174,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
   const nextBrand = req.body?.brand || req.body;
   db.brand = {
     ...db.brand,
-    name: String(nextBrand?.name || "Folio").trim() || "Folio",
+    name: String(nextBrand?.name || "Kevantra").trim() || "Kevantra",
     icon: nextBrand?.icon || "inventory_2",
     logoImage: nextBrand?.logoImage ?? db.brand.logoImage ?? "",
     tagline: nextBrand?.tagline ?? db.brand.tagline ?? "Product Catalog & Billing"

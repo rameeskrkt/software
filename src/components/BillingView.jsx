@@ -191,10 +191,10 @@ export const BillingView = ({
     onChangeDraftItems([]);
   };
   const handlePrintInvoice = (inv) => {
-    printInvoiceDocument(inv, brandName || "Folio", gstSettings);
+    printInvoiceDocument(inv, brandName || "Kevantra", gstSettings);
   };
   const handleDownloadInvoice = (inv) => {
-    downloadInvoiceDocument(inv, brandName || "Folio", gstSettings);
+    downloadInvoiceDocument(inv, brandName || "Kevantra", gstSettings);
     onShowToast(`Downloaded ${inv.id}.html`);
   };
   const handleSaveGst = (e) => {
@@ -781,7 +781,7 @@ export const BillingView = ({
             <div className="relative flex items-center justify-center min-h-[28px]">
               <div className="text-center px-24">
                 <p className="font-headline text-title-lg text-light-on-surface">
-                  {brandName || "Folio"}
+                  {brandName || "Kevantra"}
                 </p>
                 {gstNumber && <p className="font-mono text-mono-sm text-light-on-surface-variant mt-0.5">
                     GST# {gstNumber}
@@ -803,9 +803,12 @@ export const BillingView = ({
               </div>
               <div className="flex gap-3">
                 <span className="w-16 text-light-on-surface-variant shrink-0">Customer</span>
+                <span className="text-light-on-surface">{selectedInvoice.customer}</span>
+              </div>
+              <div className="flex gap-3">
+                <span className="w-16 text-light-on-surface-variant shrink-0">Phone</span>
                 <span className="text-light-on-surface">
-                  {selectedInvoice.customer}
-                  {selectedInvoice.phone || selectedInvoice.email ? ` (${selectedInvoice.phone || selectedInvoice.email})` : ""}
+                  {selectedInvoice.phone || selectedInvoice.email || "—"}
                 </span>
               </div>
               <div className="flex gap-3">

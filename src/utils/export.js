@@ -44,7 +44,7 @@ export function exportProductsCsv(products) {
     p.status
   ]);
   const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
-  triggerFileDownload("folio-product-catalog.csv", csv, "text/csv;charset=utf-8;");
+  triggerFileDownload("kevantra-product-catalog.csv", csv, "text/csv;charset=utf-8;");
 }
 export function exportInvoicesCsv(invoices) {
   const header = ["Invoice ID", "Date", "Due Date", "Customer", "Phone", "Items Count", "Subtotal", "Tax (8%)", "Total", "Status"];
@@ -65,13 +65,17 @@ export function exportInvoicesCsv(invoices) {
     ];
   });
   const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
-  triggerFileDownload("folio-invoices.csv", csv, "text/csv;charset=utf-8;");
+  triggerFileDownload("kevantra-invoices.csv", csv, "text/csv;charset=utf-8;");
 }
-function buildInvoiceHtml(invoice, storeName = "Folio", gstSettings = { gstNumber: "", gstRate: 8 }) {
+function buildInvoiceHtml(invoice, storeName = "Kevantra", gstSettings = { gstNumber: "", gstRate: 8 }) {
   const gstRate = Number.isFinite(Number(gstSettings?.gstRate)) ? Number(gstSettings.gstRate) : 8;
   const gstNumber = (gstSettings?.gstNumber || "").trim();
   const discountPct = Number.isFinite(Number(invoice.discountPct)) ? Number(invoice.discountPct) : 0;
   const { subtotal, discountAmount, tax, total } = calcInvoiceTotals(invoice.items, gstRate, discountPct);
+  const itemsCount = Array.isArray(invoice.items) ? invoice.items.length : 0;
+  const totalQty = Array.isArray(invoice.items)
+    ? invoice.items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
+    : 0;
   const cgst = tax / 2;
   const sgst = tax / 2;
   const halfRateLabel = (gstRate / 2) % 1 === 0 ? (gstRate / 2).toFixed(0) : (gstRate / 2).toFixed(1);
@@ -119,7 +123,11 @@ function buildInvoiceHtml(invoice, storeName = "Folio", gstSettings = { gstNumbe
       </tr>
       <tr>
         <td style="padding: 2px 8px 2px 0; color: #333;">Customer</td>
-        <td style="padding: 2px 0;">${escapeHtml(invoice.customer)}${invoice.phone || invoice.email ? ` (${escapeHtml(invoice.phone || invoice.email)})` : ""}</td>
+        <td style="padding: 2px 0;">${escapeHtml(invoice.customer)}</td>
+      </tr>
+      <tr>
+        <td style="padding: 2px 8px 2px 0; color: #333;">Phone</td>
+        <td style="padding: 2px 0;">${escapeHtml(invoice.phone || invoice.email || "—")}</td>
       </tr>
       <tr>
         <td style="padding: 2px 8px 2px 0; color: #333;">Date</td>
@@ -172,16 +180,21 @@ function buildInvoiceHtml(invoice, storeName = "Folio", gstSettings = { gstNumbe
       <span>₹${total.toFixed(2)}</span>
     </div>
 
-    <div style="border-top: 1px dashed #444; margin: 8px 0 0;"></div>
+    <div style="border-top: 1px dashed #444; margin: 8px 0;"></div>
+
+    <div style="text-align: center; font-size: 12px; color: #222; padding-top: 2px;">
+      <div>No of Items: ${itemsCount}, Total Quantity: ${totalQty}</div>
+      <div style="margin-top: 6px; font-weight: 600;">Thank you for your visit!</div>
+    </div>
   </div>
 </body>
 </html>`;
 }
-export function downloadInvoiceDocument(invoice, storeName = "Folio", gstSettings = { gstNumber: "", gstRate: 8 }) {
+export function downloadInvoiceDocument(invoice, storeName = "Kevantra", gstSettings = { gstNumber: "", gstRate: 8 }) {
   const html = buildInvoiceHtml(invoice, storeName, gstSettings);
   triggerFileDownload(`${invoice.id}.html`, html, "text/html;charset=utf-8;");
 }
-export function printInvoiceDocument(invoice, storeName = "Folio", gstSettings = { gstNumber: "", gstRate: 8 }) {
+export function printInvoiceDocument(invoice, storeName = "Kevantra", gstSettings = { gstNumber: "", gstRate: 8 }) {
   const html = buildInvoiceHtml(invoice, storeName, gstSettings);
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";
@@ -206,5 +219,5 @@ export function printInvoiceDocument(invoice, storeName = "Folio", gstSettings =
   }
 }
 function escapeHtml(text) {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }

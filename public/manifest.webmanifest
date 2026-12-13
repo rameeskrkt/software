@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Folio — Product Catalog & Billing",
-  "short_name": "Folio POS",
+  "name": "Kevantra — Product Catalog & Billing",
+  "short_name": "Kevantra POS",
   "description": "Offline-ready product catalog, inventory, pricing, and billing workspace.",
   "start_url": "/",
   "scope": "/",

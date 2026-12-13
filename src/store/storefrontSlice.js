@@ -13,7 +13,7 @@ import {
 } from "../utils/offlineStore";
 
 const DEFAULT_BRAND = {
-  name: "Folio",
+  name: "Kevantra",
   icon: "inventory_2",
   logoImage: "",
   tagline: "Product Catalog & Billing"
