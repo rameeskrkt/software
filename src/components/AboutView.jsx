@@ -1,4 +1,4 @@
-import zuvkoEmblem from "../assets/zuvko-emblem.svg";
+import zuvkoEmblem from "../assets/zuvko-emblem.png";
 
 export const AboutView = ({ shopName = "" }) => {
   const companyName = "ZUVKO";

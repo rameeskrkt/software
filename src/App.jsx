@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import zuvkoEmblem from "./assets/zuvko-emblem.svg";
+import zuvkoEmblem from "./assets/zuvko-emblem.png";
 import paymentQrImg from "./assets/payment-qr.png";
 import shopHeroImg from "./assets/shop-hero.jpg";
 import { AboutView } from "./components/AboutView";
