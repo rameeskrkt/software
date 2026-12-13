@@ -441,7 +441,16 @@ function sanitizeLoadedShops(rawShops) {
       failedLoginCount: s.failedLoginCount || 0,
       uiMessage: s.uiMessage || "",
       blocked: Boolean(s.blocked),
-      blockedReason: s.blockedReason || ""
+      paymentBlockAt: s.paymentBlockAt || null,
+      blockedReason: s.blockedReason || "",
+      brand:
+        s.brand && typeof s.brand === "object"
+          ? {
+              ...DEFAULT_BRAND,
+              ...s.brand,
+              name: s.brand.name !== undefined ? String(s.brand.name) : s.shopName || "Barkuva"
+            }
+          : null
     };
   });
   return { clean, migrated };
@@ -452,6 +461,12 @@ function hydrateParsedDb(parsed) {
   const brand = { ...DEFAULT_BRAND, ...(parsed?.brand || {}) };
   let brandMigrated = false;
   if (brand.name === "Folio" || brand.name === "Kevantra") {
+    brand.name = "Barkuva";
+    brandMigrated = true;
+  }
+  if (brand.logoImage || brand.customized) {
+    brand.logoImage = "";
+    brand.customized = false;
     brand.name = "Barkuva";
     brandMigrated = true;
   }
@@ -821,11 +836,20 @@ function getAdminStatePayload() {
 
 function getShopStatePayload(shopId) {
   const shop = (db.shops || []).find((s) => s.id === shopId);
+  const shopBrand =
+    shop?.brand && typeof shop.brand === "object"
+      ? { ...DEFAULT_BRAND, ...shop.brand }
+      : {
+          ...DEFAULT_BRAND,
+          name: shop?.shopName || "Barkuva",
+          logoImage: "",
+          customized: false
+        };
   return {
     products: db.products,
     invoices: db.invoices,
     draftItems: db.draftItems,
-    brand: db.brand,
+    brand: shopBrand,
     gstSettings: db.gstSettings,
     uiConfig: db.uiConfig,
     myShop: toPublicShop(shop),
@@ -1961,6 +1985,35 @@ app.patch("/api/ui-config", requireAdmin, (req, res) => {
 // Brand & GST (Authenticated + unblocked shop or admin)
 app.put("/api/brand", requireWriteAccess, (req, res) => {
   const nextBrand = req.body?.brand || req.body;
+  if (req.auth.role === "shop" && req.auth.shop?.id) {
+    const idx = (db.shops || []).findIndex((s) => s.id === req.auth.shop.id);
+    if (idx === -1) return res.status(404).json({ error: "Shop not found" });
+    const existingBrand = db.shops[idx].brand || {
+      ...DEFAULT_BRAND,
+      name: db.shops[idx].shopName || "Barkuva",
+      logoImage: "",
+      customized: false
+    };
+    const updatedBrand = {
+      ...DEFAULT_BRAND,
+      ...existingBrand,
+      name:
+        nextBrand?.name !== undefined
+          ? String(nextBrand.name).trim()
+          : existingBrand.name ?? db.shops[idx].shopName ?? "Barkuva",
+      icon: nextBrand?.icon || "inventory_2",
+      logoImage: nextBrand?.logoImage ?? existingBrand.logoImage ?? "",
+      tagline: nextBrand?.tagline ?? existingBrand.tagline ?? "Product Catalog & Billing",
+      customized: nextBrand?.customized !== undefined ? Boolean(nextBrand.customized) : true
+    };
+    db.shops[idx] = { ...db.shops[idx], brand: updatedBrand };
+    commitAndBroadcast(
+      `shop:${db.shops[idx].shopName}`,
+      `Updated brand for ${db.shops[idx].shopName}${updatedBrand.name ? ` to "${updatedBrand.name}"` : " (logo only)"}`
+    );
+    return res.json({ ok: true, brand: updatedBrand });
+  }
+
   db.brand = {
     ...db.brand,
     name:

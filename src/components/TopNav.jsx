@@ -105,10 +105,11 @@ export const TopNav = ({
     setModalOpen(false);
   };
   const handleResetBrand = () => {
-    setNameInput("Barkuva");
+    const defaultName = currentUser?.shopName || "Barkuva";
+    setNameInput(defaultName);
     setIconInput("inventory_2");
     setLogoImageInput("");
-    onUpdateBrand({ name: "Barkuva", icon: "inventory_2", logoImage: "", customized: false });
+    onUpdateBrand({ name: defaultName, icon: "inventory_2", logoImage: "", customized: false });
     setModalOpen(false);
   };
   return <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
