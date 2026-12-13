@@ -137,7 +137,7 @@ export const AboutView = ({ shopName = "" }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
           <a
-            href="tel:+919847000000"
+            href="tel:+918590844581"
             className="p-4 rounded bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary transition-colors flex items-start gap-3"
           >
             <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
@@ -148,13 +148,13 @@ export const AboutView = ({ shopName = "" }) => {
                 Phone / WhatsApp Support
               </div>
               <div className="font-headline text-title-md text-light-on-surface mt-0.5">
-                +91 98470 00000
+                +91 8590844581
               </div>
             </div>
           </a>
 
           <a
-            href="mailto:support@zuvko.in"
+            href="mailto:zuvkocompany@gmail.com"
             className="p-4 rounded bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary transition-colors flex items-start gap-3"
           >
             <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
@@ -165,7 +165,7 @@ export const AboutView = ({ shopName = "" }) => {
                 Email Support
               </div>
               <div className="font-headline text-title-md text-light-on-surface mt-0.5 truncate">
-                support@zuvko.in
+                zuvkocompany@gmail.com
               </div>
             </div>
           </a>
