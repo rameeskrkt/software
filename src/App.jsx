@@ -9,6 +9,7 @@ import { InventoryView } from "./components/InventoryView";
 import { PricingView } from "./components/PricingView";
 import { ProductCatalogView } from "./components/ProductCatalogView";
 import { ProductInspectorDrawer } from "./components/ProductInspectorDrawer";
+import { StorefrontSidebar } from "./components/StorefrontSidebar";
 import { TopNav } from "./components/TopNav";
 import {
   adjustStockThunk,
@@ -183,6 +184,8 @@ export default function App() {
   const [localFormError, setLocalFormError] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const toastTimerRef = useRef(null);
   const customerInputRef = useRef(null);
@@ -951,13 +954,11 @@ export default function App() {
 
       <TopNav
         activeTab={activeTab}
-        onSelectTab={(tab) => dispatch(setActiveTab(tab))}
         brand={{ ...brand, name: activeShopName }}
         onUpdateBrand={(nextBrand) => dispatch(updateBrandThunk(nextBrand))}
         onExportBackup={handleExportBackup}
         onImportBackup={(data) => dispatch(importBackupThunk(data))}
         onPrimaryAction={handlePrimaryAction}
-        visibleTabs={{ catalog: true, inventory: true, pricing: true, billing: true, about: true }}
         showPrimaryAction={activeTab !== "about"}
         showBrandCustomizer={true}
         primaryActionLabel={uiConfig?.storefront?.primaryActionLabel}
@@ -971,9 +972,22 @@ export default function App() {
           onSyncNow: () => dispatch(syncOfflineQueueThunk({ silent: false }))
         }}
         onInstallApp={!pwa.installed ? pwa.openModal : null}
+        onOpenMobileMenu={() => setMobileSidebarOpen(true)}
       />
 
-      <main className="flex-1 w-full px-3 sm:px-5 py-gutter-xl pb-12">
+      <div className="flex-1 flex min-h-0">
+        <StorefrontSidebar
+          activeTab={activeTab}
+          onSelectTab={(tab) => dispatch(setActiveTab(tab))}
+          visibleTabs={{ catalog: true, inventory: true, pricing: true, billing: true, about: true }}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          mobileOpen={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+        />
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          <main className="flex-1 w-full px-3 sm:px-6 py-gutter-xl pb-12">
         {activeTab === "catalog" && (
           <ProductCatalogView
             products={products}
@@ -1043,15 +1057,17 @@ export default function App() {
         )}
       </main>
 
-      <footer className="w-full px-3 sm:px-5 py-4 border-t border-light-outline-variant/60 bg-light-surface-container-lowest/60 text-center">
-        <button
-          type="button"
-          onClick={() => dispatch(setActiveTab("about"))}
-          className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary transition-colors cursor-pointer"
-        >
-          Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
-        </button>
-      </footer>
+          <footer className="w-full px-3 sm:px-6 py-4 border-t border-light-outline-variant/60 bg-light-surface-container-lowest/60 text-center">
+            <button
+              type="button"
+              onClick={() => dispatch(setActiveTab("about"))}
+              className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary transition-colors cursor-pointer"
+            >
+              Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+            </button>
+          </footer>
+        </div>
+      </div>
 
       <ProductInspectorDrawer
         isOpen={drawerOpen}

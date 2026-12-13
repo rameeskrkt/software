@@ -1,11 +1,4 @@
 import { useEffect, useState } from "react";
-const NAV_ITEMS = [
-  { id: "catalog", label: "Catalog" },
-  { id: "inventory", label: "Inventory" },
-  { id: "pricing", label: "Pricing" },
-  { id: "billing", label: "Billing" },
-  { id: "about", label: "About" }
-];
 const ICON_OPTIONS = [
   "inventory_2",
   "storefront",
@@ -18,13 +11,11 @@ const ICON_OPTIONS = [
 ];
 export const TopNav = ({
   activeTab,
-  onSelectTab,
   brand,
   onUpdateBrand,
   onExportBackup,
   onImportBackup,
   onPrimaryAction,
-  visibleTabs,
   showPrimaryAction = true,
   showBrandCustomizer = true,
   primaryActionLabel,
@@ -32,10 +23,10 @@ export const TopNav = ({
   currentUser = null,
   onLogout,
   syncStatus,
-  onInstallApp
+  onInstallApp,
+  onOpenMobileMenu
 }) => {
   const isBilling = activeTab === "billing";
-  const visibleNavItems = NAV_ITEMS.filter((item) => visibleTabs?.[item.id] !== false);
   const [clockNow, setClockNow] = useState(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => setClockNow(new Date()), 1000);
@@ -108,12 +99,24 @@ export const TopNav = ({
   };
   return <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
       <div className="w-full px-3 sm:px-5 h-16 flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-3 lg:gap-4 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {onOpenMobileMenu && (
+            <button
+              type="button"
+              onClick={onOpenMobileMenu}
+              aria-label="Open navigation menu"
+              className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container transition-colors cursor-pointer shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                menu
+              </span>
+            </button>
+          )}
           <button
     type="button"
     onClick={openModal}
     title="Click to customize logo and brand name"
-    className="flex items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer min-w-0"
+    className="flex items-center gap-2 px-1.5 py-1 -ml-0.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer min-w-0"
   >
             {brand?.logoImage ? <img
     src={brand.logoImage}
@@ -126,23 +129,6 @@ export const TopNav = ({
             </span>}
             <span className="font-headline text-title-md sm:text-title-lg text-light-on-surface max-w-[120px] sm:max-w-[200px] truncate">{brand?.name || "Barkuva"}</span>
           </button>
-
-          <span className="hidden xl:block h-5 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
-
-          <nav aria-label="Main navigation" className="hidden xl:flex items-center gap-1">
-            {visibleNavItems.map((item) => {
-    const isActive = activeTab === item.id;
-    return <button
-      key={item.id}
-      type="button"
-      onClick={() => onSelectTab(item.id)}
-      aria-current={isActive ? "page" : void 0}
-      className={`h-9 px-3 rounded-md inline-flex items-center transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${isActive ? "bg-light-surface-container-low text-light-primary font-semibold" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
-    >
-                  <span className="font-label text-label-lg">{item.label}</span>
-                </button>;
-  })}
-          </nav>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
@@ -265,27 +251,6 @@ export const TopNav = ({
           </button>}
         </div>
       </div>
-
-      {
-    /* Mobile & Tablet Navigation Strip */
-  }
-      <nav
-    aria-label="Mobile and tablet navigation"
-    className="flex xl:hidden items-center gap-1 px-3 sm:px-5 pb-2.5 overflow-x-auto border-t border-light-outline-variant/50 pt-2"
-  >
-        {visibleNavItems.map((item) => {
-    const isActive = activeTab === item.id;
-    return <button
-      key={item.id}
-      type="button"
-      onClick={() => onSelectTab(item.id)}
-      aria-current={isActive ? "page" : void 0}
-      className={`px-3.5 py-1.5 rounded-md transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${isActive ? "bg-light-surface-container-low text-light-primary font-semibold" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
-    >
-              <span className="font-label text-label-md">{item.label}</span>
-            </button>;
-  })}
-      </nav>
 
       {modalOpen && <div
     className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
