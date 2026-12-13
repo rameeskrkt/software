@@ -52,7 +52,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     adminLoginBusy,
     shops,
     loginRequests,
-    brandName,
     persistentDb,
     connected,
     errorMsg,
@@ -87,10 +86,10 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
   useEffect(() => {
     applyUiTheme({ surfacePreset: "warm", primaryColor: "#972B16", borderRadius: "balanced" });
-    document.title = `${brandName} — Backend Control`;
+    document.title = "Admin Dashboard";
     const link = document.getElementById("app-favicon");
     if (link) link.setAttribute("href", "/favicon-admin.svg");
-  }, [brandName]);
+  }, []);
 
   useEffect(() => {
     dispatch(checkAdminSession());
@@ -324,7 +323,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             </span>
             <div>
               <h1 className="font-headline text-title-lg text-light-on-surface">
-                {brandName} Backend Login
+                Admin Dashboard Login
               </h1>
               <p className="font-body text-body-sm text-light-on-surface-variant">
                 Protected admin panel — enter your Admin Password
@@ -390,7 +389,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             </span>
             <div className="flex items-center gap-3 min-w-0">
               <span className="font-headline text-title-lg text-light-on-surface truncate">
-                {brandName} Backend
+                Admin Dashboard
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
