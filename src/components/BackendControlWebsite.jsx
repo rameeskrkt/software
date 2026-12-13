@@ -617,7 +617,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
         </aside>
 
         {/* Main Content Workspace */}
-        <main className="flex-1 min-w-0 max-w-5xl px-4 sm:px-8 py-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+        <main className="flex-1 w-full min-w-0 px-4 sm:px-8 py-gutter-xl pb-24 flex flex-col gap-gutter-lg">
           {!persistentDb && (
             <div className="p-3.5 rounded-md bg-warning-container border border-warning/30 text-on-warning-container text-body-sm flex items-start gap-2.5">
               <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">warning</span>
