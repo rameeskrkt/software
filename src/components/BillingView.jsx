@@ -40,8 +40,8 @@ export const BillingView = ({
   const [phone, setPhone] = useState("");
   const [discountInput, setDiscountInput] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState("Cash");
-  const [selectedProductId, setSelectedProductId] = useState(products[0]?.id || "");
-  const [productQuery, setProductQuery] = useState(() => formatPickerLabel(products[0]));
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [productQuery, setProductQuery] = useState("");
   const [productMenuOpen, setProductMenuOpen] = useState(false);
   const [activePickerIndex, setActivePickerIndex] = useState(0);
   const [invoiceSearch, setInvoiceSearch] = useState("");
