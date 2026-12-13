@@ -379,6 +379,7 @@ function createDefaultState() {
     shops: [],
     loginRequests: [],
     revokedAdminSids: [],
+    migrations: { clearedInitialCatalogV1: true },
     activityLog: [
       {
         id: Date.now(),
@@ -471,14 +472,18 @@ function hydrateParsedDb(parsed) {
     brand.name = "Barkuva";
     brandMigrated = true;
   }
+  const catalogAlreadyCleared = Boolean(parsed?.migrations?.clearedInitialCatalogV1);
+  const products = catalogAlreadyCleared && Array.isArray(parsed?.products) ? parsed.products : [];
+  const draftItems =
+    catalogAlreadyCleared && Array.isArray(parsed?.draftItems) ? parsed.draftItems : [];
+  const catalogMigrated = !catalogAlreadyCleared;
+
   const loaded = {
     version: 2,
     updatedAt: parsed?.updatedAt || new Date().toISOString(),
-    products: Array.isArray(parsed?.products) ? parsed.products : structuredClone(INITIAL_PRODUCTS),
+    products,
     invoices: Array.isArray(parsed?.invoices) ? parsed.invoices : structuredClone(INITIAL_INVOICES),
-    draftItems: Array.isArray(parsed?.draftItems)
-      ? parsed.draftItems
-      : structuredClone(INITIAL_DRAFT_ITEMS),
+    draftItems,
     brand,
     gstSettings: { ...DEFAULT_GST, ...(parsed?.gstSettings || {}) },
     uiConfig: deepMergeUiConfig(parsed?.uiConfig),
@@ -487,9 +492,10 @@ function hydrateParsedDb(parsed) {
     revokedAdminSids: Array.isArray(parsed?.revokedAdminSids)
       ? parsed.revokedAdminSids.slice(-300)
       : [],
+    migrations: { ...(parsed?.migrations || {}), clearedInitialCatalogV1: true },
     activityLog: Array.isArray(parsed?.activityLog) ? parsed.activityLog.slice(0, 100) : []
   };
-  return { loaded, migrated: shopsMigrated || brandMigrated };
+  return { loaded, migrated: shopsMigrated || brandMigrated || catalogMigrated };
 }
 
 let pgPool = null;
