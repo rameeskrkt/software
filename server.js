@@ -53,7 +53,7 @@ const ADMIN_PASSWORD_RAW =
   })();
 
 export const DEFAULT_BRAND = {
-  name: "Barkuva",
+  name: "ZUVKO",
   icon: "inventory_2",
   logoImage: "",
   logoBg: "#A04533",
@@ -450,7 +450,14 @@ function sanitizeLoadedShops(rawShops) {
           ? {
               ...DEFAULT_BRAND,
               ...s.brand,
-              name: s.brand.name !== undefined ? String(s.brand.name) : s.shopName || "Barkuva"
+              name:
+                s.brand.name === undefined
+                  ? s.shopName || "ZUVKO"
+                  : s.brand.name === "Barkuva"
+                    ? s.brand.customized
+                      ? "ZUVKO"
+                      : s.shopName || "ZUVKO"
+                    : String(s.brand.name)
             }
           : null,
       products: Array.isArray(s.products) ? s.products : [],
@@ -469,14 +476,14 @@ function hydrateParsedDb(parsed) {
   const { clean: shops, migrated: shopsMigrated } = sanitizeLoadedShops(parsed?.shops);
   const brand = { ...DEFAULT_BRAND, ...(parsed?.brand || {}) };
   let brandMigrated = false;
-  if (brand.name === "Folio" || brand.name === "Kevantra") {
-    brand.name = "Barkuva";
+  if (brand.name === "Folio" || brand.name === "Kevantra" || brand.name === "Barkuva") {
+    brand.name = "ZUVKO";
     brandMigrated = true;
   }
   if (brand.logoImage || brand.customized) {
     brand.logoImage = "";
     brand.customized = false;
-    brand.name = "Barkuva";
+    brand.name = "ZUVKO";
     brandMigrated = true;
   }
   const catalogAlreadyCleared = Boolean(parsed?.migrations?.clearedInitialCatalogV1);
@@ -883,7 +890,7 @@ function getShopStatePayload(shopId) {
       ? { ...DEFAULT_BRAND, ...shop.brand }
       : {
           ...DEFAULT_BRAND,
-          name: shop?.shopName || "Barkuva",
+          name: shop?.shopName || "ZUVKO",
           logoImage: "",
           customized: false
         };
@@ -2033,7 +2040,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
     if (idx === -1) return res.status(404).json({ error: "Shop not found" });
     const existingBrand = db.shops[idx].brand || {
       ...DEFAULT_BRAND,
-      name: db.shops[idx].shopName || "Barkuva",
+      name: db.shops[idx].shopName || "ZUVKO",
       logoImage: "",
       customized: false
     };
@@ -2043,7 +2050,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
       name:
         nextBrand?.name !== undefined
           ? String(nextBrand.name).trim()
-          : existingBrand.name ?? db.shops[idx].shopName ?? "Barkuva",
+          : existingBrand.name ?? db.shops[idx].shopName ?? "ZUVKO",
       icon: nextBrand?.icon || "inventory_2",
       logoImage: nextBrand?.logoImage ?? existingBrand.logoImage ?? "",
       logoBg: nextBrand?.logoBg ?? existingBrand.logoBg ?? "#A04533",
@@ -2065,7 +2072,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
     name:
       nextBrand?.name !== undefined
         ? String(nextBrand.name).trim()
-        : db.brand.name ?? "Barkuva",
+        : db.brand.name ?? "ZUVKO",
     icon: nextBrand?.icon || "inventory_2",
     logoImage: nextBrand?.logoImage ?? db.brand.logoImage ?? "",
     logoBg: nextBrand?.logoBg ?? db.brand.logoBg ?? "#A04533",

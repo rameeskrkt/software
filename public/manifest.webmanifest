@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Barkuva — Product Catalog & Billing",
-  "short_name": "Barkuva POS",
+  "name": "ZUVKO — Product Catalog & Billing",
+  "short_name": "ZUVKO POS",
   "description": "Offline-ready product catalog, inventory, pricing, and billing workspace.",
   "start_url": "/",
   "scope": "/",

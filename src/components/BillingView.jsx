@@ -213,7 +213,7 @@ export const BillingView = ({
     setPaymentMethod("Cash");
     onChangeDraftItems([]);
   };
-  const effectiveReceiptBrand = brandName || (brandLogo ? "" : "Barkuva");
+  const effectiveReceiptBrand = brandName || (brandLogo ? "" : "ZUVKO");
   const handlePrintInvoice = (inv) => {
     printInvoiceDocument(inv, effectiveReceiptBrand, gstSettings, brandLogo, brandLogoBg);
   };
@@ -932,7 +932,7 @@ export const BillingView = ({
                   )}
                   {(brandName || !brandLogo) && (
                     <p className="font-headline text-title-md sm:text-title-lg text-light-on-surface">
-                      {brandName || "Barkuva"}
+                      {brandName || "ZUVKO"}
                     </p>
                   )}
                 </div>

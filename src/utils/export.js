@@ -44,7 +44,7 @@ export function exportProductsCsv(products) {
     p.status
   ]);
   const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
-  triggerFileDownload("barkuva-product-catalog.csv", csv, "text/csv;charset=utf-8;");
+  triggerFileDownload("zuvko-product-catalog.csv", csv, "text/csv;charset=utf-8;");
 }
 export function exportInvoicesCsv(invoices) {
   const header = ["Invoice ID", "Date", "Due Date", "Customer", "Phone", "Items Count", "Subtotal", "Tax (8%)", "Total", "Status"];
@@ -65,9 +65,9 @@ export function exportInvoicesCsv(invoices) {
     ];
   });
   const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
-  triggerFileDownload("barkuva-invoices.csv", csv, "text/csv;charset=utf-8;");
+  triggerFileDownload("zuvko-invoices.csv", csv, "text/csv;charset=utf-8;");
 }
-function buildInvoiceHtml(invoice, storeName = "Barkuva", gstSettings = { gstNumber: "", gstRate: 8 }, brandLogo = "", brandLogoBg = "#A04533") {
+function buildInvoiceHtml(invoice, storeName = "ZUVKO", gstSettings = { gstNumber: "", gstRate: 8 }, brandLogo = "", brandLogoBg = "#A04533") {
   const gstRate = Number.isFinite(Number(gstSettings?.gstRate)) ? Number(gstSettings.gstRate) : 8;
   const gstNumber = (gstSettings?.gstNumber || "").trim();
   const discountPct = Number.isFinite(Number(invoice.discountPct)) ? Number(invoice.discountPct) : 0;
@@ -193,17 +193,17 @@ function buildInvoiceHtml(invoice, storeName = "Barkuva", gstSettings = { gstNum
       Thank you for your visit!
     </div>
     <div style="text-align: center; font-size: 10.5px; color: #666; margin-top: 6px;">
-      Powered by Barkuva
+      Powered by ZUVKO
     </div>
   </div>
 </body>
 </html>`;
 }
-export function downloadInvoiceDocument(invoice, storeName = "Barkuva", gstSettings = { gstNumber: "", gstRate: 8 }, brandLogo = "", brandLogoBg = "#A04533") {
+export function downloadInvoiceDocument(invoice, storeName = "ZUVKO", gstSettings = { gstNumber: "", gstRate: 8 }, brandLogo = "", brandLogoBg = "#A04533") {
   const html = buildInvoiceHtml(invoice, storeName, gstSettings, brandLogo, brandLogoBg);
   triggerFileDownload(`${invoice.id}.html`, html, "text/html;charset=utf-8;");
 }
-export function printInvoiceDocument(invoice, storeName = "Barkuva", gstSettings = { gstNumber: "", gstRate: 8 }, brandLogo = "", brandLogoBg = "#A04533") {
+export function printInvoiceDocument(invoice, storeName = "ZUVKO", gstSettings = { gstNumber: "", gstRate: 8 }, brandLogo = "", brandLogoBg = "#A04533") {
   const html = buildInvoiceHtml(invoice, storeName, gstSettings, brandLogo, brandLogoBg);
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";

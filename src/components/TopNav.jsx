@@ -114,7 +114,7 @@ export const TopNav = ({
     setModalOpen(false);
   };
   const handleResetBrand = () => {
-    const defaultName = currentUser?.shopName || "Barkuva";
+    const defaultName = currentUser?.shopName || "ZUVKO";
     setNameInput(defaultName);
     setIconInput("inventory_2");
     setLogoImageInput("");

@@ -9,7 +9,7 @@ const initialState = {
   adminLoginBusy: false,
   shops: [],
   loginRequests: [],
-  brandName: "Barkuva",
+  brandName: "ZUVKO",
   persistentDb: true,
   connected: false,
   adminOnlineCount: 0,

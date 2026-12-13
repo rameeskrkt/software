@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import barkuvaEmblem from "./assets/barkuva-emblem.png";
+import zuvkoEmblem from "./assets/zuvko-emblem.svg";
 import paymentQrImg from "./assets/payment-qr.png";
 import shopHeroImg from "./assets/shop-hero.jpg";
 import { AboutView } from "./components/AboutView";
@@ -297,12 +297,12 @@ export default function App() {
 
   const activeShopName = brand?.customized
     ? brand.name ?? ""
-    : brand?.name && brand.name !== "Barkuva"
+    : brand?.name && brand.name !== "ZUVKO" && brand.name !== "Barkuva"
       ? brand.name
-      : currentUser?.shopName || brand.name || "Barkuva";
+      : currentUser?.shopName || brand.name || "ZUVKO";
 
   useEffect(() => {
-    const titlePrefix = activeShopName || currentUser?.shopName || "Barkuva";
+    const titlePrefix = activeShopName || currentUser?.shopName || "ZUVKO";
     document.title = `${titlePrefix} — ${brand.tagline || "Product Catalog & Billing"}`;
     const link = document.getElementById("app-favicon");
     if (link) link.setAttribute("href", "/favicon.svg");
@@ -563,7 +563,7 @@ export default function App() {
     return (
       <main className="min-h-screen w-full bg-light-surface text-light-on-surface flex items-center justify-center p-gutter-md sm:p-gutter-xl">
         <section
-          aria-label="Barkuva Shop Login"
+          aria-label="ZUVKO Shop Login"
           className="w-full max-w-5xl rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden grid grid-cols-1 lg:grid-cols-12 shadow-sm"
         >
           {/* Left Visual Theme Panel */}
@@ -584,7 +584,7 @@ export default function App() {
                   storefront
                 </span>
                 <span className="font-label text-label-sm text-light-on-surface">
-                  Barkuva Shop Portal
+                  ZUVKO Shop Portal
                 </span>
               </div>
               <h2 className="font-headline text-headline-md text-light-on-primary text-balance">
@@ -602,14 +602,14 @@ export default function App() {
               {/* Brand & Screen Title */}
               <header className="flex items-center gap-gutter-md">
                 <img
-                  src={barkuvaEmblem}
-                  alt="Barkuva emblem"
+                  src={zuvkoEmblem}
+                  alt="ZUVKO emblem"
                   className="w-16 h-16 shrink-0 rounded-md bg-white border border-light-outline-variant p-1 object-contain"
                 />
 
                 <div className="flex flex-col gap-gutter-xs">
                   <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
-                    Barkuva — Shop Login
+                    ZUVKO — Shop Login
                   </h1>
                   <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
                     {pendingLoginReq
@@ -816,7 +816,7 @@ export default function App() {
 
               <footer className="pt-gutter-md border-t border-light-outline-variant flex items-center justify-between gap-gutter-md">
                 <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Powered by <strong className="text-light-on-surface font-semibold">Barkuva</strong>
+                  Powered by <strong className="text-light-on-surface font-semibold">ZUVKO</strong>
                 </span>
                 <span className="font-mono text-mono-sm text-light-on-surface-variant">
                   POS v2.0
@@ -882,7 +882,7 @@ export default function App() {
           </button>
 
           <div className="pt-3 border-t border-light-outline-variant/60 font-label text-label-sm text-light-on-surface-variant">
-            Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+            Powered by <span className="font-semibold text-light-on-surface">ZUVKO</span>
           </div>
         </div>
       </div>
@@ -904,7 +904,7 @@ export default function App() {
             {uiConfig.maintenance.message}
           </p>
           <div className="pt-3 border-t border-light-outline-variant/60 font-label text-label-sm text-light-on-surface-variant">
-            Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+            Powered by <span className="font-semibold text-light-on-surface">ZUVKO</span>
           </div>
         </div>
       </div>
@@ -1050,7 +1050,7 @@ export default function App() {
               onClick={() => dispatch(setActiveTab("about"))}
               className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary transition-colors cursor-pointer"
             >
-              Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+              Powered by <span className="font-semibold text-light-on-surface">ZUVKO</span>
             </button>
           </footer>
         </div>

@@ -1,7 +1,7 @@
-import barkuvaEmblem from "../assets/barkuva-emblem.png";
+import zuvkoEmblem from "../assets/zuvko-emblem.svg";
 
 export const AboutView = ({ shopName = "" }) => {
-  const companyName = "Barkuva";
+  const companyName = "ZUVKO";
 
   return (
     <div className="flex flex-col gap-gutter-lg">
@@ -33,8 +33,8 @@ export const AboutView = ({ shopName = "" }) => {
         <article className="lg:col-span-7 p-6 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4">
           <div className="flex items-center gap-4 pb-4 border-b border-light-outline-variant">
             <img
-              src={barkuvaEmblem}
-              alt="Barkuva company emblem"
+              src={zuvkoEmblem}
+              alt="ZUVKO company emblem"
               className="w-20 h-20 rounded-md object-contain bg-white border border-light-outline-variant p-1 shrink-0"
             />
             <div className="min-w-0">
@@ -154,7 +154,7 @@ export const AboutView = ({ shopName = "" }) => {
           </a>
 
           <a
-            href="mailto:support@barkuva.in"
+            href="mailto:support@zuvko.in"
             className="p-4 rounded bg-light-surface-container-low border border-light-outline-variant hover:border-light-primary transition-colors flex items-start gap-3"
           >
             <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
@@ -165,7 +165,7 @@ export const AboutView = ({ shopName = "" }) => {
                 Email Support
               </div>
               <div className="font-headline text-title-md text-light-on-surface mt-0.5 truncate">
-                support@barkuva.in
+                support@zuvko.in
               </div>
             </div>
           </a>

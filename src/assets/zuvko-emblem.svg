@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="ZUVKO emblem">
+  <rect width="240" height="240" rx="24" fill="#FFFFFF"/>
+  <!-- Outer rounded square monogram frame -->
+  <rect x="64" y="28" width="112" height="112" rx="22" fill="none" stroke="#132F54" stroke-width="11"/>
+  <!-- Sharp geometric Z monogram inside -->
+  <path d="M90 58 H150 L98 110 H150" fill="none" stroke="#132F54" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="147" cy="58" r="5" fill="#972B16"/>
+  <!-- Bold ZUVKO wordmark -->
+  <text x="120" y="198" text-anchor="middle" font-family="'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="4" fill="#132F54">ZUVKO</text>
+</svg>

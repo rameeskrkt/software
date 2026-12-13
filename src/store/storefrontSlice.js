@@ -13,7 +13,7 @@ import {
 } from "../utils/offlineStore";
 
 const DEFAULT_BRAND = {
-  name: "Barkuva",
+  name: "ZUVKO",
   icon: "inventory_2",
   logoImage: "",
   logoBg: "#A04533",
