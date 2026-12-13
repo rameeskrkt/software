@@ -399,7 +399,7 @@ export default function App() {
             />
             <div>
               <h1 className="font-headline text-title-lg text-light-on-surface">
-                {loginShopName.trim() || brand?.name || "Barkuva"} — Shop Login
+                Barkuva — Shop Login
               </h1>
               <p className="font-body text-body-sm text-light-on-surface-variant">
                 Enter the Shop Name &amp; Password provided to you
