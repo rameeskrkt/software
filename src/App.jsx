@@ -923,7 +923,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface overflow-x-hidden">
+    <div className="min-h-screen flex flex-col bg-light-surface overflow-x-clip">
       {currentUser?.uiMessage && (
         <div
           role="alert"

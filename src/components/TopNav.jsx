@@ -106,7 +106,7 @@ export const TopNav = ({
     reader.readAsText(file);
     e.target.value = "";
   };
-  return <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
+  return <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
       <div className="w-full px-3 sm:px-5 h-16 flex items-center justify-between gap-2 sm:gap-4">
         <div className="flex items-center gap-3 lg:gap-4 min-w-0">
           <button
