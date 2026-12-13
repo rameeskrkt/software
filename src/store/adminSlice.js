@@ -12,6 +12,7 @@ const initialState = {
   brandName: "Barkuva",
   persistentDb: true,
   connected: false,
+  adminOnlineCount: 0,
   oneTimeReveal: null,
   errorMsg: "",
   toast: ""
@@ -145,6 +146,9 @@ const adminSlice = createSlice({
       if (Array.isArray(serverState.loginRequests)) {
         state.loginRequests = serverState.loginRequests;
       }
+      if (typeof serverState.adminOnlineCount === "number") {
+        state.adminOnlineCount = serverState.adminOnlineCount;
+      }
     }
   },
   extraReducers: (builder) => {
@@ -175,6 +179,7 @@ const adminSlice = createSlice({
         state.authenticated = false;
         state.shops = [];
         state.loginRequests = [];
+        state.adminOnlineCount = 0;
         state.oneTimeReveal = null;
       })
       .addCase(fetchAdminState.fulfilled, (state, action) => {
@@ -183,6 +188,9 @@ const adminSlice = createSlice({
         if (typeof data?.persistentDb === "boolean") state.persistentDb = data.persistentDb;
         if (Array.isArray(data?.shops)) state.shops = data.shops;
         if (Array.isArray(data?.loginRequests)) state.loginRequests = data.loginRequests;
+        if (typeof data?.adminOnlineCount === "number") {
+          state.adminOnlineCount = data.adminOnlineCount;
+        }
       })
       .addCase(fetchAdminState.rejected, (state, action) => {
         if (action.payload?.status === 401) {

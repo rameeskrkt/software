@@ -540,6 +540,14 @@ function getOnlineShopIds() {
   return online;
 }
 
+function getAdminOnlineCount() {
+  let count = 0;
+  for (const meta of sseClients.values()) {
+    if (meta?.role === "admin") count += 1;
+  }
+  return count;
+}
+
 function isShopBlockedNow(shop) {
   if (!shop) return false;
   if (shop.blocked) return true;
@@ -637,7 +645,8 @@ function getAdminStatePayload() {
     shops: getHydratedShops({ includePasswords: true }),
     loginRequests: toAdminLoginRequests(),
     persistentDb: Boolean(pgPool),
-    clientsCount: sseClients.size
+    clientsCount: sseClients.size,
+    adminOnlineCount: getAdminOnlineCount()
   };
 }
 
@@ -705,16 +714,15 @@ function commitAndBroadcast(source, action, eventType = "state_update") {
   pushSseToClients(eventType);
 }
 
-function broadcastAdminPresence() {
+function broadcastAdminPresence(excludeRes = null) {
+  const payload = `data: ${JSON.stringify({
+    type: "presence_update",
+    state: getAdminStatePayload()
+  })}\n\n`;
   for (const [res, meta] of sseClients.entries()) {
-    if (meta.role !== "admin") continue;
+    if (meta.role !== "admin" || res === excludeRes) continue;
     try {
-      res.write(
-        `data: ${JSON.stringify({
-          type: "presence_update",
-          state: getAdminStatePayload()
-        })}\n\n`
-      );
+      res.write(payload);
     } catch {
       sseClients.delete(res);
     }
@@ -1285,8 +1293,8 @@ app.get("/api/events", (req, res) => {
     clientMeta.role === "admin" ? getAdminStatePayload() : getShopStatePayload(clientMeta.shopId);
   res.write(`data: ${JSON.stringify({ type: "connected", state: initialState })}\n\n`);
 
-  if (clientMeta.role === "shop") {
-    broadcastAdminPresence();
+  if (clientMeta.role === "shop" || clientMeta.role === "admin") {
+    broadcastAdminPresence(clientMeta.role === "admin" ? res : null);
   }
 
   const heartbeat = setInterval(() => {
@@ -1294,7 +1302,11 @@ app.get("/api/events", (req, res) => {
       res.write(`: ping ${Date.now()}\n\n`);
     } catch {
       clearInterval(heartbeat);
+      const meta = sseClients.get(res);
       sseClients.delete(res);
+      if (meta?.role === "shop" || meta?.role === "admin") {
+        broadcastAdminPresence();
+      }
     }
   }, 25000);
 
@@ -1302,7 +1314,7 @@ app.get("/api/events", (req, res) => {
     clearInterval(heartbeat);
     const meta = sseClients.get(res);
     sseClients.delete(res);
-    if (meta?.role === "shop") {
+    if (meta?.role === "shop" || meta?.role === "admin") {
       broadcastAdminPresence();
     }
   });

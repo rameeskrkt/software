@@ -54,6 +54,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     loginRequests,
     persistentDb,
     connected,
+    adminOnlineCount,
     errorMsg,
     toast
   } = useSelector((s) => s.admin);
@@ -70,8 +71,27 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [shopSearch, setShopSearch] = useState("");
   const [requestShopNames, setRequestShopNames] = useState({});
   const [respondingId, setRespondingId] = useState(null);
+  const [clockNow, setClockNow] = useState(() => new Date());
 
   const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const formattedDate = clockNow.toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric"
+  });
+  const formattedTime = clockNow.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true
+  });
 
   useEffect(() => {
     if (!toast) return;
@@ -408,7 +428,31 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div
+              title={clockNow.toLocaleString()}
+              className="hidden md:flex flex-col items-end justify-center leading-tight pr-2.5 border-r border-light-outline-variant/70 select-none shrink-0"
+            >
+              <span className="font-headline text-[13px] font-semibold tracking-tight text-light-on-surface tabular-nums whitespace-nowrap">
+                {formattedTime}
+              </span>
+              <span className="font-label text-[11px] text-light-on-surface-variant whitespace-nowrap">
+                {formattedDate}
+              </span>
+            </div>
+
+            <div
+              title={`${adminOnlineCount} user(s) currently have Admin Dashboard open • ${stats.online} shop(s) online`}
+              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-label-sm whitespace-nowrap shrink-0"
+            >
+              <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                group
+              </span>
+              <span className="tabular-nums">
+                Backend On: <strong>{adminOnlineCount}</strong>
+              </span>
+            </div>
+
             <a
               href={storefrontUrl || "/"}
               target={storefrontUrl ? "_blank" : undefined}
@@ -419,25 +463,40 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                   onNavigateStorefront();
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 open_in_new
               </span>
-              <span className="hidden sm:inline">Open Storefront</span>
+              <span className="hidden lg:inline">Open Storefront</span>
             </a>
 
             <button
               type="button"
               onClick={() => dispatch(adminLogoutThunk())}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 logout
               </span>
-              <span>Lock</span>
+              <span className="hidden sm:inline">Lock</span>
             </button>
           </div>
+        </div>
+
+        {/* Mobile Clock & Active Backend Strip */}
+        <div className="flex md:hidden items-center justify-between gap-2 px-4 py-1.5 border-t border-light-outline-variant/60 bg-light-surface-container-low/50 text-[11px] font-label text-light-on-surface-variant">
+          <span className="inline-flex items-center gap-1.5 tabular-nums">
+            <span className="material-symbols-outlined text-[14px] text-light-primary" aria-hidden="true">
+              group
+            </span>
+            <span>
+              Backend On: <strong className="text-light-on-surface">{adminOnlineCount}</strong>
+            </span>
+          </span>
+          <span className="tabular-nums text-light-on-surface font-medium whitespace-nowrap">
+            {formattedTime} · {formattedDate}
+          </span>
         </div>
 
         {/* Mobile Section Switcher */}
