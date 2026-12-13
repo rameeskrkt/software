@@ -58,6 +58,16 @@ export const api = {
     request("/api/admin/logout", {
       method: "POST"
     }),
+  revokeAdminSession: (sessionId, keepSseId = "") =>
+    request(`/api/admin/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ keepSseId })
+    }),
+  revokeOtherAdminSessions: (keepSseId = "") =>
+    request("/api/admin/sessions/revoke-others", {
+      method: "POST",
+      body: JSON.stringify({ keepSseId })
+    }),
 
   // Shop Auth (HttpOnly cookie session + Google OAuth Approval)
   getAuthConfig: () => request("/api/auth/config", { timeoutMs: 20000 }),
@@ -217,6 +227,15 @@ export function subscribeToStateEvents(onMessage, onStatusChange, { scope = "sho
       es.onmessage = (evt) => {
         try {
           const parsed = JSON.parse(evt.data);
+          if (
+            parsed?.type === "admin_session_revoked" ||
+            parsed?.type === "admin_tab_closed" ||
+            parsed?.type === "session_revoked"
+          ) {
+            closed = true;
+            if (retryTimer) window.clearTimeout(retryTimer);
+            es?.close();
+          }
           onMessage?.(parsed);
         } catch {
         }

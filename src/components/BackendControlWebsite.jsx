@@ -10,7 +10,10 @@ import {
   controlShopThunk,
   deleteShopThunk,
   fetchAdminState,
+  forceAdminSessionEnded,
   respondLoginRequestThunk,
+  revokeAdminSessionThunk,
+  revokeOtherAdminSessionsThunk,
   setAdminConnected
 } from "../store/adminSlice";
 import { subscribeToStateEvents } from "../utils/api";
@@ -73,6 +76,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [shopSearch, setShopSearch] = useState("");
   const [requestShopNames, setRequestShopNames] = useState({});
   const [respondingId, setRespondingId] = useState(null);
+  const [revokingId, setRevokingId] = useState(null);
   const [clockNow, setClockNow] = useState(() => new Date());
   const [currentSessionId, setCurrentSessionId] = useState("");
 
@@ -124,6 +128,14 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
 
     const unsub = subscribeToStateEvents(
       (msg) => {
+        if (msg?.type === "admin_session_revoked") {
+          dispatch(forceAdminSessionEnded("Your backend session was permanently removed."));
+          return;
+        }
+        if (msg?.type === "admin_tab_closed") {
+          dispatch(forceAdminSessionEnded("This backend tab was closed from another session."));
+          return;
+        }
         if (msg?.sessionId) setCurrentSessionId(msg.sessionId);
         if (msg?.state) dispatch(applyAdminSseState(msg.state));
       },
@@ -1533,10 +1545,27 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
               </section>
 
               <section className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-headline text-title-md text-light-on-surface">
                     Backend Active Sessions ({adminSessions.length})
                   </h2>
+                  {adminSessions.some((s) => s.id !== currentSessionId) && (
+                    <button
+                      type="button"
+                      disabled={revokingId === "__all__"}
+                      onClick={async () => {
+                        setRevokingId("__all__");
+                        await dispatch(revokeOtherAdminSessionsThunk(currentSessionId));
+                        setRevokingId(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-light-error hover:bg-light-error/90 text-light-on-error font-label text-label-sm transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        person_remove
+                      </span>
+                      <span>{revokingId === "__all__" ? "Removing..." : "Remove All Others"}</span>
+                    </button>
+                  )}
                 </div>
 
                 {adminSessions.length === 0 ? (
@@ -1588,8 +1617,34 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                             </div>
                           </div>
 
-                          <div className="text-body-sm text-light-on-surface-variant sm:text-right shrink-0">
-                            <div>Opened: {formatDateTime(sess.connectedAt)}</div>
+                          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 shrink-0">
+                            <div className="text-body-sm text-light-on-surface-variant sm:text-right">
+                              <div>Opened: {formatDateTime(sess.connectedAt)}</div>
+                            </div>
+                            {!isSelf && (
+                              <button
+                                type="button"
+                                disabled={revokingId === sess.id || revokingId === "__all__"}
+                                onClick={async () => {
+                                  setRevokingId(sess.id);
+                                  await dispatch(
+                                    revokeAdminSessionThunk({
+                                      sessionId: sess.id,
+                                      keepSseId: currentSessionId,
+                                      label: `${sess.deviceName} (${sess.ip})`
+                                    })
+                                  );
+                                  setRevokingId(null);
+                                }}
+                                title="Permanently disconnect & revoke this session"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-error/40 bg-light-error-container/50 hover:bg-light-error text-light-error hover:text-light-on-error font-label text-label-sm transition-colors cursor-pointer disabled:opacity-60"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                  delete_forever
+                                </span>
+                                <span>{revokingId === sess.id ? "Removing..." : "Remove"}</span>
+                              </button>
+                            )}
                           </div>
                         </article>
                       );

@@ -305,7 +305,30 @@ setInterval(() => {
   }
 }, 5 * 60 * 1000).unref();
 
+function isPrivateIpv4(ip) {
+  return (
+    ip.startsWith("10.") ||
+    ip.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(ip) ||
+    ip === "127.0.0.1"
+  );
+}
+
 function getClientIp(req) {
+  const cfIp = String(req.headers["cf-connecting-ip"] || "").trim();
+  if (cfIp) return cfIp;
+  const trueClientIp = String(req.headers["true-client-ip"] || "").trim();
+  if (trueClientIp) return trueClientIp;
+  const xff = String(req.headers["x-forwarded-for"] || "");
+  if (xff) {
+    const parts = xff
+      .split(",")
+      .map((s) => s.trim().replace(/^::ffff:/, ""))
+      .filter(Boolean);
+    const publicIp = parts.find((p) => !isPrivateIpv4(p));
+    if (publicIp) return publicIp;
+    if (parts.length > 0) return parts[0];
+  }
   return req.ip || req.socket?.remoteAddress || "unknown";
 }
 
@@ -353,6 +376,7 @@ function createDefaultState() {
     uiConfig: structuredClone(DEFAULT_UI_CONFIG),
     shops: [],
     loginRequests: [],
+    revokedAdminSids: [],
     activityLog: [
       {
         id: Date.now(),
@@ -443,6 +467,9 @@ function hydrateParsedDb(parsed) {
     uiConfig: deepMergeUiConfig(parsed?.uiConfig),
     shops,
     loginRequests: Array.isArray(parsed?.loginRequests) ? parsed.loginRequests : [],
+    revokedAdminSids: Array.isArray(parsed?.revokedAdminSids)
+      ? parsed.revokedAdminSids.slice(-300)
+      : [],
     activityLog: Array.isArray(parsed?.activityLog) ? parsed.activityLog.slice(0, 100) : []
   };
   return { loaded, migrated: shopsMigrated || brandMigrated };
@@ -732,8 +759,21 @@ function toAdminLoginRequests() {
   return (db.loginRequests || []).map(({ requestTokenHash: _omit, ...rest }) => rest);
 }
 
+function revokeAdminSid(sid) {
+  if (!sid) return;
+  if (!Array.isArray(db.revokedAdminSids)) db.revokedAdminSids = [];
+  if (!db.revokedAdminSids.includes(sid)) {
+    db.revokedAdminSids = [...db.revokedAdminSids, sid].slice(-300);
+  }
+}
+
 function getAdminStatePayload() {
-  const { shops: _omit, loginRequests: _omitReqs, ...rest } = db;
+  const {
+    shops: _omit,
+    loginRequests: _omitReqs,
+    revokedAdminSids: _omitRevoked,
+    ...rest
+  } = db;
   return {
     ...rest,
     shops: getHydratedShops({ includePasswords: true }),
@@ -860,6 +900,9 @@ function getAdminSession(req) {
   const cookies = parseCookies(req);
   const parsed = verifySessionToken(cookies[ADMIN_COOKIE_NAME]);
   if (!parsed || parsed.role !== "admin") return null;
+  if (parsed.sid && Array.isArray(db.revokedAdminSids) && db.revokedAdminSids.includes(parsed.sid)) {
+    return null;
+  }
   return parsed;
 }
 
@@ -882,7 +925,7 @@ function requireAdmin(req, res, next) {
 function requireAuthenticated(req, res, next) {
   const admin = getAdminSession(req);
   if (admin) {
-    req.auth = { role: "admin" };
+    req.auth = { role: "admin", admin };
     return next();
   }
   const shopSession = getShopSession(req);
@@ -938,7 +981,12 @@ app.get("/api/health", (req, res) => {
 // Admin Auth Endpoints (disabled in PUBLIC_ONLY mode)
 app.get("/api/admin/session", (req, res) => {
   if (PUBLIC_ONLY) return res.status(404).json({ error: "Not found" });
-  res.json({ authenticated: Boolean(getAdminSession(req)) });
+  const admin = getAdminSession(req);
+  if (admin && admin.via !== "api-key" && !admin.sid) {
+    const sid = crypto.randomUUID();
+    setSessionCookie(res, req, ADMIN_COOKIE_NAME, signSessionToken({ role: "admin", sid }));
+  }
+  res.json({ authenticated: Boolean(admin) });
 });
 
 app.post("/api/admin/login", (req, res) => {
@@ -960,7 +1008,8 @@ app.post("/api/admin/login", (req, res) => {
   }
 
   clearFailedAttempts(bucketKey);
-  const token = signSessionToken({ role: "admin" });
+  const sid = crypto.randomUUID();
+  const token = signSessionToken({ role: "admin", sid });
   setSessionCookie(res, req, ADMIN_COOKIE_NAME, token);
   recordLog("auth", "Admin signed in to Backend Control");
   saveDatabase(db);
@@ -968,8 +1017,128 @@ app.post("/api/admin/login", (req, res) => {
 });
 
 app.post("/api/admin/logout", (req, res) => {
+  const admin = getAdminSession(req);
   clearSessionCookie(res, req, ADMIN_COOKIE_NAME);
+  if (admin?.sid) {
+    revokeAdminSid(admin.sid);
+    for (const [clientRes, meta] of sseClients.entries()) {
+      if (meta?.role === "admin" && meta?.sid === admin.sid) {
+        try {
+          clientRes.write(`data: ${JSON.stringify({ type: "admin_session_revoked" })}\n\n`);
+          clientRes.end();
+        } catch {
+        }
+        sseClients.delete(clientRes);
+      }
+    }
+    saveDatabase(db);
+    broadcastAdminPresence();
+  }
   res.json({ ok: true });
+});
+
+app.post("/api/admin/sessions/revoke-others", requireAdmin, (req, res) => {
+  const currentAdmin = getAdminSession(req);
+  const keepSseId = String(req.body?.keepSseId || "").trim();
+  const currentSid = currentAdmin?.sid || null;
+  let removedCount = 0;
+
+  for (const [clientRes, meta] of [...sseClients.entries()]) {
+    if (meta?.role !== "admin") continue;
+    if (keepSseId && meta.id === keepSseId) continue;
+
+    const isDifferentBrowserSession = meta.sid && (!currentSid || meta.sid !== currentSid);
+    if (isDifferentBrowserSession) {
+      revokeAdminSid(meta.sid);
+    }
+    try {
+      clientRes.write(
+        `data: ${JSON.stringify({
+          type: isDifferentBrowserSession ? "admin_session_revoked" : "admin_tab_closed"
+        })}\n\n`
+      );
+      clientRes.end();
+    } catch {
+    }
+    sseClients.delete(clientRes);
+    removedCount += 1;
+  }
+
+  if (removedCount > 0) {
+    recordLog("auth", `Removed ${removedCount} other backend session(s)`);
+    saveDatabase(db);
+    broadcastAdminPresence();
+  }
+
+  res.json({
+    ok: true,
+    removedCount,
+    adminOnlineCount: getAdminOnlineCount(),
+    adminSessions: getAdminSessionsList()
+  });
+});
+
+app.post("/api/admin/sessions/:id/revoke", requireAdmin, (req, res) => {
+  const targetId = decodeURIComponent(req.params.id || "").trim();
+  const keepSseId = String(req.body?.keepSseId || "").trim();
+  const currentAdmin = getAdminSession(req);
+  const currentSid = currentAdmin?.sid || null;
+
+  if (!targetId) {
+    return res.status(400).json({ error: "Session ID is required." });
+  }
+  if (keepSseId && targetId === keepSseId) {
+    return res.status(400).json({ error: "Cannot remove your current active session." });
+  }
+
+  let targetEntry = null;
+  for (const [clientRes, meta] of sseClients.entries()) {
+    if (meta?.role === "admin" && meta.id === targetId) {
+      targetEntry = [clientRes, meta];
+      break;
+    }
+  }
+
+  if (!targetEntry) {
+    return res.status(404).json({ error: "Session already disconnected." });
+  }
+
+  const [targetRes, targetMeta] = targetEntry;
+  const isDifferentBrowserSession = targetMeta.sid && (!currentSid || targetMeta.sid !== currentSid);
+
+  if (isDifferentBrowserSession) {
+    revokeAdminSid(targetMeta.sid);
+    for (const [clientRes, meta] of [...sseClients.entries()]) {
+      if (meta?.role === "admin" && meta.sid === targetMeta.sid) {
+        try {
+          clientRes.write(`data: ${JSON.stringify({ type: "admin_session_revoked" })}\n\n`);
+          clientRes.end();
+        } catch {
+        }
+        sseClients.delete(clientRes);
+      }
+    }
+  } else {
+    try {
+      targetRes.write(`data: ${JSON.stringify({ type: "admin_tab_closed" })}\n\n`);
+      targetRes.end();
+    } catch {
+    }
+    sseClients.delete(targetRes);
+  }
+
+  recordLog(
+    "auth",
+    `Permanently removed backend session: ${targetMeta.deviceName || "Unknown"} (${targetMeta.ip || "Unknown"})`
+  );
+  saveDatabase(db);
+  broadcastAdminPresence();
+
+  res.json({
+    ok: true,
+    adminOnlineCount: getAdminOnlineCount(),
+    adminSessions: getAdminSessionsList()
+  });
 });
 
 // Google ID Token verification (OIDC JWKS with in-memory cache)
@@ -1349,6 +1518,10 @@ app.post("/api/auth/logout", (req, res) => {
 // Scoped State & Real-time SSE (Auth required)
 app.get("/api/state", requireAuthenticated, (req, res) => {
   if (req.auth.role === "admin") {
+    if (req.auth.admin && req.auth.admin.via !== "api-key" && !req.auth.admin.sid) {
+      const sid = crypto.randomUUID();
+      setSessionCookie(res, req, ADMIN_COOKIE_NAME, signSessionToken({ role: "admin", sid }));
+    }
     return res.json(getAdminStatePayload());
   }
   return res.json(getShopStatePayload(req.auth.shop.id));
@@ -1365,8 +1538,14 @@ app.get("/api/events", (req, res) => {
   if (wantAdmin) {
     const admin = getAdminSession(req);
     if (!admin) return res.status(401).json({ error: "Admin authentication required." });
+    let sid = admin.sid || null;
+    if (!sid && admin.via !== "api-key") {
+      sid = crypto.randomUUID();
+      setSessionCookie(res, req, ADMIN_COOKIE_NAME, signSessionToken({ role: "admin", sid }));
+    }
     clientMeta = {
       id: sessionId,
+      sid,
       role: "admin",
       shopId: null,
       pv: null,
@@ -1379,6 +1558,7 @@ app.get("/api/events", (req, res) => {
     if (shopSession) {
       clientMeta = {
         id: sessionId,
+        sid: null,
         role: "shop",
         shopId: shopSession.shop.id,
         pv: shopSession.shop.passwordVersion || 1,
@@ -1389,8 +1569,14 @@ app.get("/api/events", (req, res) => {
     } else {
       const admin = getAdminSession(req);
       if (!admin) return res.status(401).json({ error: "Authentication required." });
+      let sid = admin.sid || null;
+      if (!sid && admin.via !== "api-key") {
+        sid = crypto.randomUUID();
+        setSessionCookie(res, req, ADMIN_COOKIE_NAME, signSessionToken({ role: "admin", sid }));
+      }
       clientMeta = {
         id: sessionId,
+        sid,
         role: "admin",
         shopId: null,
         pv: null,

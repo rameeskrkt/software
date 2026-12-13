@@ -119,6 +119,29 @@ export const deleteShopThunk = createAsyncThunk(
   }
 );
 
+export const revokeAdminSessionThunk = createAsyncThunk(
+  "admin/revokeSession",
+  async ({ sessionId, keepSseId, label }, { rejectWithValue }) => {
+    try {
+      const res = await api.revokeAdminSession(sessionId, keepSseId);
+      return { res, label };
+    } catch (err) {
+      return rejectWithValue(err.message || "Failed to remove session");
+    }
+  }
+);
+
+export const revokeOtherAdminSessionsThunk = createAsyncThunk(
+  "admin/revokeOtherSessions",
+  async (keepSseId, { rejectWithValue }) => {
+    try {
+      return await api.revokeOtherAdminSessions(keepSseId);
+    } catch (err) {
+      return rejectWithValue(err.message || "Failed to remove other sessions");
+    }
+  }
+);
+
 const adminSlice = createSlice({
   name: "admin",
   initialState,
@@ -134,6 +157,18 @@ const adminSlice = createSlice({
     },
     dismissOneTimeReveal(state) {
       state.oneTimeReveal = null;
+    },
+    forceAdminSessionEnded(state, action) {
+      state.authenticated = false;
+      state.connected = false;
+      state.shops = [];
+      state.loginRequests = [];
+      state.adminOnlineCount = 0;
+      state.adminSessions = [];
+      state.onlineShopSessions = [];
+      state.oneTimeReveal = null;
+      state.adminLoginError =
+        action.payload || "Your admin session was removed by another admin.";
     },
     applyAdminSseState(state, action) {
       const serverState = action.payload;
@@ -269,6 +304,32 @@ const adminSlice = createSlice({
       })
       .addCase(deleteShopThunk.rejected, (state, action) => {
         state.toast = `Error: ${action.payload}`;
+      })
+      .addCase(revokeAdminSessionThunk.fulfilled, (state, action) => {
+        const { res, label } = action.payload;
+        if (typeof res?.adminOnlineCount === "number") {
+          state.adminOnlineCount = res.adminOnlineCount;
+        }
+        if (Array.isArray(res?.adminSessions)) {
+          state.adminSessions = res.adminSessions;
+        }
+        state.toast = `Permanently removed ${label || "backend session"}`;
+      })
+      .addCase(revokeAdminSessionThunk.rejected, (state, action) => {
+        state.toast = `Error: ${action.payload}`;
+      })
+      .addCase(revokeOtherAdminSessionsThunk.fulfilled, (state, action) => {
+        const res = action.payload;
+        if (typeof res?.adminOnlineCount === "number") {
+          state.adminOnlineCount = res.adminOnlineCount;
+        }
+        if (Array.isArray(res?.adminSessions)) {
+          state.adminSessions = res.adminSessions;
+        }
+        state.toast = `Permanently removed ${res?.removedCount || 0} other backend session(s)`;
+      })
+      .addCase(revokeOtherAdminSessionsThunk.rejected, (state, action) => {
+        state.toast = `Error: ${action.payload}`;
       });
   }
 });
@@ -278,6 +339,7 @@ export const {
   setAdminToast,
   clearAdminToast,
   dismissOneTimeReveal,
+  forceAdminSessionEnded,
   applyAdminSseState
 } = adminSlice.actions;
 
