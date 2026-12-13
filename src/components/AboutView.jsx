@@ -1,10 +1,5 @@
-export const AboutView = ({
-  brandName = "Barkuva",
-  shopName = "",
-  brandLogo = "",
-  brandIcon = "inventory_2"
-}) => {
-  const companyName = brandName || "Barkuva";
+export const AboutView = ({ shopName = "" }) => {
+  const companyName = "Barkuva";
 
   return (
     <div className="flex flex-col gap-gutter-lg">
@@ -35,19 +30,11 @@ export const AboutView = ({
       >
         <article className="lg:col-span-7 p-6 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4">
           <div className="flex items-center gap-3.5 pb-4 border-b border-light-outline-variant">
-            {brandLogo ? (
-              <img
-                src={brandLogo}
-                alt={`${companyName} logo`}
-                className="w-12 h-12 rounded-md object-cover border border-light-outline-variant bg-light-surface-container-low shrink-0"
-              />
-            ) : (
-              <span className="w-12 h-12 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-                  {brandIcon}
-                </span>
+            <span className="w-12 h-12 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                inventory_2
               </span>
-            )}
+            </span>
             <div className="min-w-0">
               <span className="font-label text-label-sm text-light-primary uppercase tracking-wider">
                 Company Name

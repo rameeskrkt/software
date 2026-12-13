@@ -675,12 +675,7 @@ export default function App() {
         )}
 
         {activeTab === "about" && (
-          <AboutView
-            brandName={brand?.name || "Barkuva"}
-            shopName={currentUser?.shopName}
-            brandLogo={brand?.logoImage}
-            brandIcon={brand?.icon}
-          />
+          <AboutView shopName={currentUser?.shopName} />
         )}
       </main>
 
