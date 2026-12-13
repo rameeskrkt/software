@@ -8,13 +8,10 @@ import {
   checkAdminSession,
   clearAdminToast,
   controlShopThunk,
-  createShopThunk,
   deleteShopThunk,
-  dismissOneTimeReveal,
   fetchAdminState,
   respondLoginRequestThunk,
-  setAdminConnected,
-  setAdminToast
+  setAdminConnected
 } from "../store/adminSlice";
 import { subscribeToStateEvents } from "../utils/api";
 import { applyUiTheme } from "../utils/theme";
@@ -45,27 +42,6 @@ function toLocalDateTimeInputValue(iso) {
   )}:${pad(d.getMinutes())}`;
 }
 
-function validateStrongPassword(pw, shopName = "") {
-  const str = String(pw || "");
-  if (str.length < 12) return "Password must be at least 12 characters long.";
-  if (/\s/.test(str)) return "Password cannot contain spaces.";
-  if (!/[A-Z]/.test(str)) return "Password must include at least 1 uppercase letter.";
-  if (!/[a-z]/.test(str)) return "Password must include at least 1 lowercase letter.";
-  if (!/[0-9]/.test(str)) return "Password must include at least 1 number.";
-  if (!/[^A-Za-z0-9]/.test(str)) {
-    return "Password must include at least 1 special symbol (e.g. !@#$%).";
-  }
-  const lower = str.toLowerCase();
-  const cleanShop = String(shopName || "").trim().toLowerCase();
-  if (cleanShop.length >= 3 && lower.includes(cleanShop)) {
-    return "Password cannot contain the shop name.";
-  }
-  if (/^(password|admin|qwerty|123456)/i.test(lower) || /(.)\1{3,}/.test(str)) {
-    return "Password is too predictable. Avoid common words or repeated characters.";
-  }
-  return null;
-}
-
 export function BackendControlWebsite({ onNavigateStorefront }) {
   const dispatch = useDispatch();
   const {
@@ -79,7 +55,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     brandName,
     persistentDb,
     connected,
-    oneTimeReveal,
     errorMsg,
     toast
   } = useSelector((s) => s.admin);
@@ -87,11 +62,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   // Local UI/form state (kept outside Redux)
   const [adminPasswordInput, setAdminPasswordInput] = useState("");
   const [showAdminPw, setShowAdminPw] = useState(false);
-  const [newShopName, setNewShopName] = useState("");
-  const [customPassword, setCustomPassword] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState("");
-  const [revealedIds, setRevealedIds] = useState({});
   const [messageDrafts, setMessageDrafts] = useState({});
   const [scheduleDrafts, setScheduleDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
@@ -193,43 +163,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     if (adminLoginThunk.fulfilled.match(res)) {
       setAdminPasswordInput("");
       setShowAdminPw(false);
-    }
-  };
-
-  const handleCreateShop = async (e) => {
-    e.preventDefault();
-    const shopName = newShopName.trim();
-    const password = customPassword.trim();
-    if (!shopName) {
-      setCreateError("Please enter a shop name.");
-      return;
-    }
-    if (password) {
-      const pwErr = validateStrongPassword(password, shopName);
-      if (pwErr) {
-        setCreateError(pwErr);
-        return;
-      }
-    }
-    setCreating(true);
-    setCreateError("");
-    const res = await dispatch(createShopThunk({ shopName, password }));
-    setCreating(false);
-    if (createShopThunk.fulfilled.match(res)) {
-      setNewShopName("");
-      setCustomPassword("");
-    } else {
-      setCreateError(res.payload || "Failed to create shop");
-    }
-  };
-
-  const handleCopyCredentials = async (shopName, password) => {
-    const text = `Shop Name: ${shopName}\nPassword: ${password}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      dispatch(setAdminToast(`Copied credentials for ${shopName}`));
-    } catch {
-      dispatch(setAdminToast("Copy failed — select and copy manually"));
     }
   };
 
@@ -495,7 +428,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             Shop Access &amp; UI Control
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            Passwords are encrypted with salted <code className="font-mono text-mono-sm">scrypt</code> hashes and protected by brute-force lockout &amp; signed <code className="font-mono text-mono-sm">HttpOnly</code> sessions.
+            Approve Google Sign-In shop requests, monitor online status, and manage UI access in real time.
           </p>
         </section>
 
@@ -666,93 +599,6 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
           )}
         </section>
 
-        {/* Generate Shop & Strong Password Card */}
-        <form
-          onSubmit={handleCreateShop}
-          className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-5 space-y-4 shadow-sm"
-        >
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">
-              add_business
-            </span>
-            <h2 className="font-headline text-title-md text-light-on-surface">
-              Generate Shop Name &amp; Strong Password
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-            <label className="sm:col-span-5 flex flex-col gap-1.5">
-              <span className="font-label text-label-md text-light-on-surface">Shop Name</span>
-              <input
-                type="text"
-                required
-                value={newShopName}
-                onChange={(e) => setNewShopName(e.target.value)}
-                placeholder="e.g. Malabar Ceramics"
-                className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-              />
-            </label>
-
-            <label className="sm:col-span-4 flex flex-col gap-1.5">
-              <span className="font-label text-label-md text-light-on-surface">
-                Custom Password <span className="text-light-on-surface-variant font-normal">(optional)</span>
-              </span>
-              <input
-                type="text"
-                value={customPassword}
-                onChange={(e) => setCustomPassword(e.target.value)}
-                placeholder="Blank = 16-char strong password"
-                className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-mono text-mono-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={creating}
-              className="sm:col-span-3 px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer disabled:opacity-60 h-[42px]"
-            >
-              {creating ? "Generating..." : "Generate Access"}
-            </button>
-          </div>
-
-          {createError && (
-            <div className="p-3 rounded bg-light-error-container text-on-error-container text-body-sm">
-              {createError}
-            </div>
-          )}
-
-          {oneTimeReveal && (
-            <div className="p-4 rounded bg-success-container/60 border border-success/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="font-label text-label-md text-on-success-container flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[18px]">verified_user</span>
-                  <span>Generated Credentials for {oneTimeReveal.shopName}</span>
-                </div>
-                <div className="font-mono text-mono-md text-light-on-surface">
-                  Password: <span className="font-bold select-all">{oneTimeReveal.password}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleCopyCredentials(oneTimeReveal.shopName, oneTimeReveal.password)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded bg-success text-on-success font-label text-label-md cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">content_copy</span>
-                  <span>Copy</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => dispatch(dismissOneTimeReveal())}
-                  className="px-3 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md cursor-pointer"
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          )}
-        </form>
-
         {/* Summary KPI Strip */}
         <section aria-label="Shop summary" className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
           <button
@@ -872,10 +718,12 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
               storefront
             </span>
             <h2 className="font-headline text-title-md text-light-on-surface">
-              {shops.length === 0 ? "No shops generated yet" : "No shops match this filter"}
+              {shops.length === 0 ? "No authorized shops yet" : "No shops match this filter"}
             </h2>
             <p className="font-body text-body-md text-light-on-surface-variant max-w-md mx-auto">
-              Use the form above to generate a Shop Name and strong password. Only generated credentials can sign in on the frontend.
+              {shops.length === 0
+                ? "When a user signs in with Google on the storefront, click Allow on their request above to authorize their shop."
+                : "Try selecting another filter tab above."}
             </p>
           </div>
         ) : (
@@ -942,78 +790,8 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface-variant">
-                          {shop.password ? (
-                            <>
-                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface">
-                                <span>
-                                  PW: {revealedIds[shop.id] ? shop.password : "••••••••••••••••"}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRevealedIds((prev) => ({
-                                      ...prev,
-                                      [shop.id]: !prev[shop.id]
-                                    }))
-                                  }
-                                  title={revealedIds[shop.id] ? "Hide password" : "Show password"}
-                                  className="text-light-on-surface-variant hover:text-light-primary cursor-pointer flex items-center"
-                                >
-                                  <span className="material-symbols-outlined text-[15px]">
-                                    {revealedIds[shop.id] ? "visibility_off" : "visibility"}
-                                  </span>
-                                </button>
-                              </span>
-
-                              <button
-                                type="button"
-                                onClick={() => handleCopyCredentials(shop.shopName, shop.password)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm cursor-pointer"
-                              >
-                                <span className="material-symbols-outlined text-[14px]">
-                                  content_copy
-                                </span>
-                                <span>Copy</span>
-                              </button>
-                            </>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface">
-                              <span className="material-symbols-outlined text-[14px] text-success">
-                                enhanced_encryption
-                              </span>
-                              <span>scrypt-32k (v{shop.passwordVersion || 1})</span>
-                            </span>
-                          )}
-
-                          {shop.failedLoginCount > 0 && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm">
-                              <span className="material-symbols-outlined text-[14px]">warning</span>
-                              <span>
-                                {shop.failedLoginCount} failed login attempt
-                                {shop.failedLoginCount === 1 ? "" : "s"}
-                              </span>
-                            </span>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              dispatch(
-                                controlShopThunk({
-                                  shopId: shop.id,
-                                  payload: { regeneratePassword: true },
-                                  notice: `Generated new strong password for ${shop.shopName}`
-                                })
-                              )
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-outline-variant hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-[14px]">refresh</span>
-                            <span>New Password</span>
-                          </button>
-
                           <span>
-                            · Last login: {formatDateTime(shop.lastLoginAt)} ({shop.loginCount || 0}x)
+                            Last login: {formatDateTime(shop.lastLoginAt)} ({shop.loginCount || 0}x)
                           </span>
                         </div>
                       </div>
