@@ -480,6 +480,10 @@ export default function App() {
               </button>
             </div>
           )}
+
+          <div className="pt-3 border-t border-light-outline-variant/60 text-center font-label text-label-sm text-light-on-surface-variant">
+            Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+          </div>
         </div>
         <PwaInstallHelpModal
           open={pwa.showHelpModal}
@@ -535,6 +539,10 @@ export default function App() {
             </span>
             <span>Check Payment Status</span>
           </button>
+
+          <div className="pt-3 border-t border-light-outline-variant/60 font-label text-label-sm text-light-on-surface-variant">
+            Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+          </div>
         </div>
       </div>
     );
@@ -554,6 +562,9 @@ export default function App() {
           <p className="font-body text-body-md text-light-on-surface-variant">
             {uiConfig.maintenance.message}
           </p>
+          <div className="pt-3 border-t border-light-outline-variant/60 font-label text-label-sm text-light-on-surface-variant">
+            Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+          </div>
         </div>
       </div>
     );
@@ -610,7 +621,7 @@ export default function App() {
         onInstallApp={!pwa.installed ? pwa.openModal : null}
       />
 
-      <main className="flex-1 w-full px-3 sm:px-5 py-gutter-xl pb-24">
+      <main className="flex-1 w-full px-3 sm:px-5 py-gutter-xl pb-12">
         {activeTab === "catalog" && (
           <ProductCatalogView
             products={products}
@@ -679,6 +690,16 @@ export default function App() {
           <AboutView shopName={currentUser?.shopName} />
         )}
       </main>
+
+      <footer className="w-full px-3 sm:px-5 py-4 border-t border-light-outline-variant/60 bg-light-surface-container-lowest/60 text-center">
+        <button
+          type="button"
+          onClick={() => dispatch(setActiveTab("about"))}
+          className="font-label text-label-sm text-light-on-surface-variant hover:text-light-primary transition-colors cursor-pointer"
+        >
+          Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+        </button>
+      </footer>
 
       <ProductInspectorDrawer
         isOpen={drawerOpen}
