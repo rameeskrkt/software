@@ -66,6 +66,9 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [scheduleDrafts, setScheduleDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
   const [filter, setFilter] = useState("all");
+  const [activeSection, setActiveSection] = useState("shops");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [shopSearch, setShopSearch] = useState("");
   const [requestShopNames, setRequestShopNames] = useState({});
   const [respondingId, setRespondingId] = useState(null);
 
@@ -151,10 +154,28 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   }, [shops]);
 
   const filteredShops = useMemo(() => {
-    if (filter === "online") return shops.filter((s) => s.online);
-    if (filter === "blocked") return shops.filter((s) => s.blocked);
-    return shops;
-  }, [shops, filter]);
+    const q = shopSearch.trim().toLowerCase();
+    return shops.filter((s) => {
+      if (filter === "online" && !s.online) return false;
+      if (filter === "blocked" && !s.blocked) return false;
+      if (q) {
+        const nameMatch = String(s.shopName || "").toLowerCase().includes(q);
+        const emailMatch = String(s.email || "").toLowerCase().includes(q);
+        if (!nameMatch && !emailMatch) return false;
+      }
+      return true;
+    });
+  }, [shops, filter, shopSearch]);
+
+  const searchedShops = useMemo(() => {
+    const q = shopSearch.trim().toLowerCase();
+    if (!q) return shops;
+    return shops.filter(
+      (s) =>
+        String(s.shopName || "").toLowerCase().includes(q) ||
+        String(s.email || "").toLowerCase().includes(q)
+    );
+  }, [shops, shopSearch]);
 
   const handleAdminLogin = async (e) => {
     e.preventDefault();
@@ -360,7 +381,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col font-body">
       {/* Header */}
       <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
-        <div className="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-lg">
+        <div className="w-full px-4 sm:px-6 h-16 flex items-center justify-between gap-gutter-lg">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -419,509 +440,875 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             </button>
           </div>
         </div>
+
+        {/* Mobile Section Switcher */}
+        <nav
+          aria-label="Backend sections mobile"
+          className="flex md:hidden items-center gap-1 px-4 pb-2.5 pt-2 border-t border-light-outline-variant/60 overflow-x-auto"
+        >
+          {[
+            { id: "shops", label: "Shops", icon: "storefront", count: stats.total },
+            { id: "requests", label: "Requests", icon: "mark_email_unread", count: pendingRequests.length, highlight: pendingRequests.length > 0 },
+            { id: "payments", label: "Payments", icon: "event_busy", count: stats.blocked },
+            { id: "messages", label: "Messages", icon: "campaign", count: 0 }
+          ].map((item) => {
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveSection(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded font-label text-label-sm whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  active
+                    ? "bg-light-primary text-light-on-primary"
+                    : "bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+                {item.count > 0 && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[11px] tabular-nums ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : item.highlight
+                          ? "bg-light-primary text-light-on-primary"
+                          : "bg-light-surface-container-lowest text-light-on-surface"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-page-margin py-gutter-xl pb-24 flex flex-col gap-gutter-lg">
-        {/* Heading */}
-        <section className="flex flex-col gap-1">
-          <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
-            Shop Access &amp; UI Control
-          </h1>
-          <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            Approve Google Sign-In shop requests, monitor online status, and manage UI access in real time.
-          </p>
-        </section>
-
-        {!persistentDb && (
-          <div className="p-3.5 rounded-md bg-warning-container border border-warning/30 text-on-warning-container text-body-sm flex items-start gap-2.5">
-            <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">warning</span>
-            <div>
-              <strong>Temporary File Storage Active:</strong> Set <code className="font-mono">DATABASE_URL</code> (PostgreSQL) in your server environment so generated shops &amp; passwords never reset when the server sleeps or redeploys.
-            </div>
-          </div>
-        )}
-
-        {/* Incoming Email Login Requests (Live Approval Queue) */}
-        <section
-          aria-label="Email login requests"
-          className={`rounded-md border p-5 space-y-3 shadow-sm transition-colors ${
-            pendingRequests.length > 0
-              ? "bg-light-surface-container-lowest border-light-primary ring-1 ring-light-primary/20"
-              : "bg-light-surface-container-lowest border-light-outline-variant"
+      <div className="flex-1 flex min-h-0">
+        {/* Left Sidebar (Desktop) */}
+        <aside
+          aria-label="Backend navigation"
+          className={`hidden md:flex flex-col shrink-0 bg-light-surface-container-lowest border-r border-light-outline-variant transition-all duration-150 ${
+            sidebarCollapsed ? "w-[72px] p-3" : "w-64 p-4"
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span
-                className={`material-symbols-outlined text-[20px] ${
-                  pendingRequests.length > 0 ? "text-light-primary" : "text-light-on-surface-variant"
-                }`}
-                aria-hidden="true"
-              >
-                mark_email_unread
-              </span>
-              <h2 className="font-headline text-title-md text-light-on-surface">
-                Email Login Requests
-              </h2>
-            </div>
-
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                pendingRequests.length > 0
-                  ? "bg-light-primary text-light-on-primary"
-                  : "bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant"
-              }`}
-            >
-              {pendingRequests.length > 0 && (
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
+          <div className="flex-1 flex flex-col gap-5">
+            {/* Group: ACCESS */}
+            <div className="flex flex-col gap-1">
+              {!sidebarCollapsed && (
+                <div className="px-2.5 pb-1 font-mono text-[11px] tracking-wider uppercase text-light-on-surface-variant">
+                  Access
+                </div>
               )}
-              <span>
-                {pendingRequests.length > 0
-                  ? `${pendingRequests.length} Pending Approval`
-                  : "No Pending Requests"}
-              </span>
-            </span>
-          </div>
-
-          {pendingRequests.length === 0 ? (
-            <p className="font-body text-body-sm text-light-on-surface-variant">
-              When a user tries to sign in with their email on the login screen, an approval request showing their email will appear here automatically.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {pendingRequests.map((reqItem) => {
-                const shopDraft =
-                  requestShopNames[reqItem.id] !== undefined
-                    ? requestShopNames[reqItem.id]
-                    : reqItem.shopName || "";
-                const busy = respondingId === reqItem.id;
-                return (
-                  <div
-                    key={reqItem.id}
-                    className="p-4 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {reqItem.googlePicture && (
-                          <img
-                            src={reqItem.googlePicture}
-                            alt={reqItem.googleName || reqItem.email}
-                            className="w-6 h-6 rounded-full border border-light-outline-variant object-cover"
-                          />
-                        )}
-                        <span className="inline-flex items-center gap-1.5 font-headline text-title-md text-light-on-surface">
-                          <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                            mail
-                          </span>
-                          <span>{reqItem.email}</span>
-                        </span>
-                        {reqItem.googleVerified && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                              verified
-                            </span>
-                            <span>Google Verified</span>
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
-                          Allow login?
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">
-                          {reqItem.existingShop ? "Existing Shop" : "New Shop"}
-                        </span>
-                      </div>
-                      <p className="font-body text-body-sm text-light-on-surface-variant">
-                        {reqItem.googleName ? `${reqItem.googleName} · ` : ""}Requested at {formatDateTime(reqItem.createdAt)} · Shop Name:{" "}
-                        <strong className="text-light-on-surface">{reqItem.shopName}</strong>
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <input
-                        type="text"
-                        value={shopDraft}
-                        onChange={(e) =>
-                          setRequestShopNames((prev) => ({
-                            ...prev,
-                            [reqItem.id]: e.target.value
-                          }))
-                        }
-                        placeholder="Shop name"
-                        aria-label={`Shop name for ${reqItem.email}`}
-                        className="w-44 px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-                      />
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setRespondingId(reqItem.id);
-                          await dispatch(
-                            respondLoginRequestThunk({
-                              requestId: reqItem.id,
-                              action: "approve",
-                              shopName: shopDraft.trim()
-                            })
-                          );
-                          setRespondingId(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-success hover:bg-success/90 text-on-success font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          check_circle
-                        </span>
-                        <span>Allow</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          setRespondingId(reqItem.id);
-                          await dispatch(
-                            respondLoginRequestThunk({
-                              requestId: reqItem.id,
-                              action: "decline"
-                            })
-                          );
-                          setRespondingId(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          close
-                        </span>
-                        <span>Decline</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Summary KPI Strip */}
-        <section aria-label="Shop summary" className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
-          <button
-            type="button"
-            onClick={() => setFilter("all")}
-            className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-              filter === "all"
-                ? "bg-light-surface-container-lowest border-light-primary ring-1 ring-light-primary/20 shadow-sm"
-                : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-md text-light-on-surface-variant">
-                Authorized Shops
-              </span>
-              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                storefront
-              </span>
-            </div>
-            <div className="font-headline text-headline-lg text-light-on-surface tabular-nums mt-1">
-              {stats.total}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter("online")}
-            className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-              filter === "online"
-                ? "bg-light-surface-container-lowest border-success ring-1 ring-success/20 shadow-sm"
-                : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-md text-light-on-surface-variant">
-                Online Now
-              </span>
-              <span className="material-symbols-outlined text-[18px] text-success" aria-hidden="true">
-                wifi
-              </span>
-            </div>
-            <div className="font-headline text-headline-lg text-success tabular-nums mt-1">
-              {stats.online}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter("blocked")}
-            className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-              filter === "blocked"
-                ? "bg-light-surface-container-lowest border-light-error ring-1 ring-light-error/20 shadow-sm"
-                : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-label text-label-md text-light-on-surface-variant">
-                Blocked UI
-              </span>
-              <span className="material-symbols-outlined text-[18px] text-light-error" aria-hidden="true">
-                block
-              </span>
-            </div>
-            <div className="font-headline text-headline-lg text-light-error tabular-nums mt-1">
-              {stats.blocked}
-            </div>
-          </button>
-        </section>
-
-        {/* Broadcast Message Bar */}
-        {shops.length > 0 && (
-          <form
-            onSubmit={handleBroadcastAll}
-            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
-          >
-            <div className="flex items-center gap-2 font-label text-label-md text-light-on-surface shrink-0">
-              <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                campaign
-              </span>
-              <span>All Shops UI Message</span>
-            </div>
-            <input
-              type="text"
-              value={broadcastInput}
-              onChange={(e) => setBroadcastInput(e.target.value)}
-              placeholder="Send a message to every shop's UI..."
-              className="flex-1 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-            />
-            <div className="flex gap-2 shrink-0">
-              <button
-                type="submit"
-                className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
-              >
-                Send to All
-              </button>
               <button
                 type="button"
-                onClick={async () => {
-                  setBroadcastInput("");
-                  const res = await dispatch(broadcastShopMessageThunk(""));
-                  if (broadcastShopMessageThunk.fulfilled.match(res)) {
-                    setMessageDrafts({});
-                  }
-                }}
-                className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+                onClick={() => setActiveSection("shops")}
+                title="Authorized Shops"
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md font-label text-label-md transition-colors cursor-pointer ${
+                  activeSection === "shops"
+                    ? "bg-light-primary/12 text-light-primary font-semibold"
+                    : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
+                }`}
               >
-                Clear All
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[19px] shrink-0" aria-hidden="true">
+                    storefront
+                  </span>
+                  {!sidebarCollapsed && <span className="truncate">Authorized Shops</span>}
+                </span>
+                {!sidebarCollapsed && (
+                  <span className="px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-[11px] text-light-on-surface tabular-nums">
+                    {stats.total}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("requests")}
+                title="Login Requests"
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md font-label text-label-md transition-colors cursor-pointer ${
+                  activeSection === "requests"
+                    ? "bg-light-primary/12 text-light-primary font-semibold"
+                    : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[19px] shrink-0" aria-hidden="true">
+                    mark_email_unread
+                  </span>
+                  {!sidebarCollapsed && <span className="truncate">Login Requests</span>}
+                </span>
+                {!sidebarCollapsed && pendingRequests.length > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-mono text-[11px] tabular-nums">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
+                    {pendingRequests.length}
+                  </span>
+                )}
               </button>
             </div>
-          </form>
-        )}
 
-        {/* Shops List */}
-        {filteredShops.length === 0 ? (
-          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-12 text-center space-y-2">
-            <span className="material-symbols-outlined text-[36px] text-light-on-surface-variant">
-              storefront
-            </span>
-            <h2 className="font-headline text-title-md text-light-on-surface">
-              {shops.length === 0 ? "No authorized shops yet" : "No shops match this filter"}
-            </h2>
-            <p className="font-body text-body-md text-light-on-surface-variant max-w-md mx-auto">
-              {shops.length === 0
-                ? "When a user signs in with Google on the storefront, click Allow on their request above to authorize their shop."
-                : "Try selecting another filter tab above."}
-            </p>
+            {/* Group: MANAGE */}
+            <div className="flex flex-col gap-1">
+              {!sidebarCollapsed && (
+                <div className="px-2.5 pb-1 font-mono text-[11px] tracking-wider uppercase text-light-on-surface-variant">
+                  Manage
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveSection("payments")}
+                title="Payment Blocks"
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md font-label text-label-md transition-colors cursor-pointer ${
+                  activeSection === "payments"
+                    ? "bg-light-primary/12 text-light-primary font-semibold"
+                    : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[19px] shrink-0" aria-hidden="true">
+                    event_busy
+                  </span>
+                  {!sidebarCollapsed && <span className="truncate">Payment Blocks</span>}
+                </span>
+                {!sidebarCollapsed && stats.blocked > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-light-error-container text-on-error-container font-mono text-[11px] tabular-nums">
+                    {stats.blocked}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection("messages")}
+                title="UI Messages"
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-md font-label text-label-md transition-colors cursor-pointer ${
+                  activeSection === "messages"
+                    ? "bg-light-primary/12 text-light-primary font-semibold"
+                    : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <span className="material-symbols-outlined text-[19px] shrink-0" aria-hidden="true">
+                    campaign
+                  </span>
+                  {!sidebarCollapsed && <span className="truncate">UI Messages</span>}
+                </span>
+              </button>
+            </div>
           </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredShops.map((shop) => {
-              const draft = messageDrafts[shop.id] ?? "";
-              return (
-                <article
-                  key={shop.id}
-                  className={`rounded-md border p-5 space-y-3.5 transition-colors ${
-                    shop.blocked
-                      ? "bg-light-error-container/25 border-light-error/40"
-                      : "bg-light-surface-container-lowest border-light-outline-variant"
+
+          <div className="pt-3 border-t border-light-outline-variant/80">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((v) => !v)}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[19px] shrink-0" aria-hidden="true">
+                {sidebarCollapsed ? "left_panel_open" : "left_panel_close"}
+              </span>
+              {!sidebarCollapsed && <span>Collapse</span>}
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content Workspace */}
+        <main className="flex-1 min-w-0 max-w-5xl px-4 sm:px-8 py-gutter-xl pb-24 flex flex-col gap-gutter-lg">
+          {!persistentDb && (
+            <div className="p-3.5 rounded-md bg-warning-container border border-warning/30 text-on-warning-container text-body-sm flex items-start gap-2.5">
+              <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5">warning</span>
+              <div>
+                <strong>Temporary File Storage Active:</strong> Set <code className="font-mono">DATABASE_URL</code> (PostgreSQL) in your server environment so approved shops never reset when the server sleeps or redeploys.
+              </div>
+            </div>
+          )}
+
+          {pendingRequests.length > 0 && activeSection !== "requests" && (
+            <div className="p-3.5 rounded-md bg-light-primary/10 border border-light-primary/30 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-body-sm text-light-on-surface">
+                <span className="w-2 h-2 rounded-full bg-light-primary animate-pulse shrink-0" />
+                <span>
+                  <strong>{pendingRequests.length}</strong> pending Google login request
+                  {pendingRequests.length === 1 ? "" : "s"} waiting for your approval
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveSection("requests")}
+                className="px-3.5 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-sm transition-colors cursor-pointer"
+              >
+                Review Requests
+              </button>
+            </div>
+          )}
+
+          {/* SECTION: AUTHORIZED SHOPS */}
+          {activeSection === "shops" && (
+            <>
+              <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <h1 className="font-headline text-headline-lg text-light-on-surface">
+                    Authorized Shops
+                  </h1>
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Monitor online status and manage approved store access.
+                  </p>
+                </div>
+                {shops.length > 0 && (
+                  <div className="relative w-full sm:w-64">
+                    <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                      search
+                    </span>
+                    <input
+                      type="search"
+                      value={shopSearch}
+                      onChange={(e) => setShopSearch(e.target.value)}
+                      placeholder="Search shop or email..."
+                      className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                    />
+                  </div>
+                )}
+              </section>
+
+              <section aria-label="Shop summary" className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+                <button
+                  type="button"
+                  onClick={() => setFilter("all")}
+                  className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                    filter === "all"
+                      ? "bg-light-surface-container-lowest border-light-primary ring-1 ring-light-primary/20 shadow-sm"
+                      : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
                   }`}
                 >
-                  {/* Top Row: Shop Name + Security Badges + Block/Delete */}
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
-                        <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                          storefront
-                        </span>
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-md text-light-on-surface-variant">
+                      Authorized Shops
+                    </span>
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      storefront
+                    </span>
+                  </div>
+                  <div className="font-headline text-headline-lg text-light-on-surface tabular-nums mt-1">
+                    {stats.total}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilter("online")}
+                  className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                    filter === "online"
+                      ? "bg-light-surface-container-lowest border-success ring-1 ring-success/20 shadow-sm"
+                      : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-md text-light-on-surface-variant">
+                      Online Now
+                    </span>
+                    <span className="material-symbols-outlined text-[18px] text-success" aria-hidden="true">
+                      wifi
+                    </span>
+                  </div>
+                  <div className="font-headline text-headline-lg text-success tabular-nums mt-1">
+                    {stats.online}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilter("blocked")}
+                  className={`p-5 rounded-md border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                    filter === "blocked"
+                      ? "bg-light-surface-container-lowest border-light-error ring-1 ring-light-error/20 shadow-sm"
+                      : "bg-light-surface-container-lowest border-light-outline-variant hover:bg-light-surface-container-low"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-md text-light-on-surface-variant">
+                      Blocked UI
+                    </span>
+                    <span className="material-symbols-outlined text-[18px] text-light-error" aria-hidden="true">
+                      block
+                    </span>
+                  </div>
+                  <div className="font-headline text-headline-lg text-light-error tabular-nums mt-1">
+                    {stats.blocked}
+                  </div>
+                </button>
+              </section>
+
+              {filteredShops.length === 0 ? (
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-12 text-center space-y-2">
+                  <span className="material-symbols-outlined text-[36px] text-light-on-surface-variant">
+                    storefront
+                  </span>
+                  <h2 className="font-headline text-title-md text-light-on-surface">
+                    {shops.length === 0 ? "No authorized shops yet" : "No matching shops"}
+                  </h2>
+                  <p className="font-body text-body-md text-light-on-surface-variant max-w-md mx-auto">
+                    {shops.length === 0
+                      ? "When a user signs in with Google on the storefront, open Login Requests and click Allow to authorize their shop."
+                      : "Try clearing the search or choosing a different filter."}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredShops.map((shop) => (
+                    <article
+                      key={shop.id}
+                      className={`rounded-md border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                        shop.blocked
+                          ? "bg-light-error-container/25 border-light-error/40"
+                          : "bg-light-surface-container-lowest border-light-outline-variant"
+                      }`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-center text-light-primary shrink-0">
+                          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                            storefront
+                          </span>
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                              {shop.shopName}
+                            </h3>
+                            {shop.email && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant">
+                                <span className="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">
+                                  mail
+                                </span>
+                                <span>{shop.email}</span>
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                                shop.online
+                                  ? "bg-success-container text-on-success-container"
+                                  : "bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant"
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  shop.online ? "bg-success" : "bg-light-outline"
+                                }`}
+                              />
+                              {shop.online ? "Online" : "Offline"}
+                            </span>
+                            {shop.blocked && (
+                              <span className="px-2.5 py-0.5 rounded-full font-label text-label-sm bg-light-error-container text-on-error-container">
+                                UI Blocked
+                              </span>
+                            )}
+                            {shop.paymentBlockAt && !shop.blocked && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm bg-warning-container text-on-warning-container">
+                                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                  schedule
+                                </span>
+                                <span>Block due: {formatDateTime(shop.paymentBlockAt)}</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-body-sm text-light-on-surface-variant">
+                            Last login: {formatDateTime(shop.lastLoginAt)} ({shop.loginCount || 0}x)
+                          </div>
+                        </div>
                       </div>
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBlock(shop)}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded font-label text-label-sm transition-colors cursor-pointer ${
+                            shop.blocked
+                              ? "bg-success hover:bg-success/90 text-on-success"
+                              : "bg-light-error hover:bg-light-error/90 text-light-on-error"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            {shop.blocked ? "lock_open" : "block"}
+                          </span>
+                          <span>{shop.blocked ? "Unblock" : "Block"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            dispatch(deleteShopThunk({ shopId: shop.id, shopName: shop.shopName }))
+                          }
+                          title="Revoke and delete shop access"
+                          aria-label={`Delete ${shop.shopName}`}
+                          className="p-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface-variant hover:text-light-error transition-colors cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                            delete
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* SECTION: LOGIN REQUESTS */}
+          {activeSection === "requests" && (
+            <>
+              <section className="flex flex-col gap-1">
+                <h1 className="font-headline text-headline-lg text-light-on-surface">
+                  Login Requests
+                </h1>
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Review Google Sign-In requests and allow or decline access for each shop.
+                </p>
+              </section>
+
+              <section
+                aria-label="Email login requests"
+                className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-5 space-y-4 shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-light-outline-variant/70">
+                  <div className="flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">
+                      mark_email_unread
+                    </span>
+                    <h2 className="font-headline text-title-md text-light-on-surface">
+                      Pending Approvals
+                    </h2>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                      pendingRequests.length > 0
+                        ? "bg-light-primary text-light-on-primary"
+                        : "bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant"
+                    }`}
+                  >
+                    {pendingRequests.length > 0 && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
+                    )}
+                    <span>
+                      {pendingRequests.length > 0
+                        ? `${pendingRequests.length} Pending`
+                        : "All Caught Up"}
+                    </span>
+                  </span>
+                </div>
+
+                {pendingRequests.length === 0 ? (
+                  <div className="py-8 text-center space-y-1.5">
+                    <span className="material-symbols-outlined text-[32px] text-light-on-surface-variant">
+                      inbox
+                    </span>
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      No pending login requests right now. New requests appear here live.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingRequests.map((reqItem) => {
+                      const shopDraft =
+                        requestShopNames[reqItem.id] !== undefined
+                          ? requestShopNames[reqItem.id]
+                          : reqItem.shopName || "";
+                      const busy = respondingId === reqItem.id;
+                      return (
+                        <div
+                          key={reqItem.id}
+                          className="p-4 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {reqItem.googlePicture && (
+                                <img
+                                  src={reqItem.googlePicture}
+                                  alt={reqItem.googleName || reqItem.email}
+                                  className="w-6 h-6 rounded-full border border-light-outline-variant object-cover"
+                                />
+                              )}
+                              <span className="inline-flex items-center gap-1.5 font-headline text-title-md text-light-on-surface">
+                                <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                                  mail
+                                </span>
+                                <span>{reqItem.email}</span>
+                              </span>
+                              {reqItem.googleVerified && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                    verified
+                                  </span>
+                                  <span>Google Verified</span>
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                                Allow login?
+                              </span>
+                            </div>
+                            <p className="font-body text-body-sm text-light-on-surface-variant">
+                              {reqItem.googleName ? `${reqItem.googleName} · ` : ""}Requested at{" "}
+                              {formatDateTime(reqItem.createdAt)} · Shop Name:{" "}
+                              <strong className="text-light-on-surface">{reqItem.shopName}</strong>
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <input
+                              type="text"
+                              value={shopDraft}
+                              onChange={(e) =>
+                                setRequestShopNames((prev) => ({
+                                  ...prev,
+                                  [reqItem.id]: e.target.value
+                                }))
+                              }
+                              placeholder="Shop name"
+                              aria-label={`Shop name for ${reqItem.email}`}
+                              className="w-44 px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setRespondingId(reqItem.id);
+                                await dispatch(
+                                  respondLoginRequestThunk({
+                                    requestId: reqItem.id,
+                                    action: "approve",
+                                    shopName: shopDraft.trim()
+                                  })
+                                );
+                                setRespondingId(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-success hover:bg-success/90 text-on-success font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                check_circle
+                              </span>
+                              <span>Allow</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setRespondingId(reqItem.id);
+                                await dispatch(
+                                  respondLoginRequestThunk({
+                                    requestId: reqItem.id,
+                                    action: "decline"
+                                  })
+                                );
+                                setRespondingId(null);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                close
+                              </span>
+                              <span>Decline</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+
+          {/* SECTION: PAYMENT BLOCKS */}
+          {activeSection === "payments" && (
+            <>
+              <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <h1 className="font-headline text-headline-lg text-light-on-surface">
+                    Payment Blocks &amp; Schedules
+                  </h1>
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Block or unblock a shop immediately, or schedule automatic payment due blocks.
+                  </p>
+                </div>
+                {shops.length > 0 && (
+                  <div className="relative w-full sm:w-64">
+                    <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                      search
+                    </span>
+                    <input
+                      type="search"
+                      value={shopSearch}
+                      onChange={(e) => setShopSearch(e.target.value)}
+                      placeholder="Search shop or email..."
+                      className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                    />
+                  </div>
+                )}
+              </section>
+
+              {searchedShops.length === 0 ? (
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-10 text-center text-body-md text-light-on-surface-variant">
+                  {shops.length === 0 ? "No authorized shops yet." : "No matching shops found."}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {searchedShops.map((shop) => (
+                    <article
+                      key={shop.id}
+                      className={`rounded-md border p-5 space-y-3.5 transition-colors ${
+                        shop.blocked
+                          ? "bg-light-error-container/25 border-light-error/40"
+                          : "bg-light-surface-container-lowest border-light-outline-variant"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                           <h3 className="font-headline text-title-md text-light-on-surface truncate">
                             {shop.shopName}
                           </h3>
                           {shop.email && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant">
-                              <span className="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">
-                                mail
-                              </span>
-                              <span>{shop.email}</span>
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                              ({shop.email})
                             </span>
                           )}
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
-                              shop.online
-                                ? "bg-success-container text-on-success-container"
-                                : "bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant"
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                shop.online ? "bg-success" : "bg-light-outline"
-                              }`}
-                            />
-                            {shop.online ? "Online" : "Offline"}
-                          </span>
-                          {shop.blocked && (
+                          {shop.blocked ? (
                             <span className="px-2.5 py-0.5 rounded-full font-label text-label-sm bg-light-error-container text-on-error-container">
                               UI Blocked
                             </span>
-                          )}
-                          {shop.paymentBlockAt && !shop.blocked && (
+                          ) : shop.paymentBlockAt ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm bg-warning-container text-on-warning-container">
                               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                                 schedule
                               </span>
-                              <span>Block due: {formatDateTime(shop.paymentBlockAt)}</span>
+                              <span>Due: {formatDateTime(shop.paymentBlockAt)}</span>
+                            </span>
+                          ) : (
+                            <span className="px-2.5 py-0.5 rounded-full font-label text-label-sm bg-success-container text-on-success-container">
+                              Active
                             </span>
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 text-body-sm text-light-on-surface-variant">
-                          <span>
-                            Last login: {formatDateTime(shop.lastLoginAt)} ({shop.loginCount || 0}x)
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBlock(shop)}
+                          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded font-label text-label-md transition-colors cursor-pointer ${
+                            shop.blocked
+                              ? "bg-success hover:bg-success/90 text-on-success"
+                              : "bg-light-error hover:bg-light-error/90 text-light-on-error"
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            {shop.blocked ? "lock_open" : "block"}
                           </span>
+                          <span>{shop.blocked ? "Unblock UI" : "Block UI"}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-3 border-t border-light-outline-variant/60">
+                        <div className="flex items-center gap-1.5 text-label-md font-label text-light-on-surface-variant shrink-0">
+                          <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">
+                            event_busy
+                          </span>
+                          <span>Auto Block Date &amp; Time:</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 flex-1">
+                          <input
+                            type="datetime-local"
+                            value={scheduleDrafts[shop.id] ?? ""}
+                            onChange={(e) =>
+                              setScheduleDrafts((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                            }
+                            aria-label={`Payment block date and time for ${shop.shopName}`}
+                            className="px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveBlockSchedule(shop)}
+                            className="px-3.5 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
+                          >
+                            Set Schedule
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickScheduleOffset(shop, 7)}
+                            className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                          >
+                            +7 Days
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickScheduleOffset(shop, 30)}
+                            className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                          >
+                            +30 Days
+                          </button>
+                          {(shop.paymentBlockAt || scheduleDrafts[shop.id]) && (
+                            <button
+                              type="button"
+                              onClick={() => applyPaymentSchedule(shop, "", "")}
+                              className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
+                            >
+                              Clear
+                            </button>
+                          )}
                         </div>
                       </div>
-                    </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleBlock(shop)}
-                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded font-label text-label-md transition-colors cursor-pointer ${
-                          shop.blocked
-                            ? "bg-success hover:bg-success/90 text-on-success"
-                            : "bg-light-error hover:bg-light-error/90 text-light-on-error"
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          {shop.blocked ? "lock_open" : "block"}
-                        </span>
-                        <span>{shop.blocked ? "Unblock UI" : "Block UI"}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          dispatch(deleteShopThunk({ shopId: shop.id, shopName: shop.shopName }))
-                        }
-                        title="Revoke and delete shop access"
-                        aria-label={`Delete ${shop.shopName}`}
-                        className="p-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface-variant hover:text-light-error transition-colors cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Scheduled Payment Block Date & Time (enforced online & offline) */}
-                  <div className="flex flex-col lg:flex-row lg:items-center gap-2 pt-3 border-t border-light-outline-variant/60">
-                    <div className="flex items-center gap-1.5 text-label-md font-label text-light-on-surface-variant shrink-0">
-                      <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">
-                        event_busy
-                      </span>
-                      <span>Auto Payment Block Date &amp; Time:</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 flex-1">
-                      <input
-                        type="datetime-local"
-                        value={scheduleDrafts[shop.id] ?? ""}
-                        onChange={(e) =>
-                          setScheduleDrafts((prev) => ({ ...prev, [shop.id]: e.target.value }))
-                        }
-                        aria-label={`Payment block date and time for ${shop.shopName}`}
-                        className="px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSaveBlockSchedule(shop)}
-                        className="px-3.5 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
-                      >
-                        Set Schedule
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickScheduleOffset(shop, 7)}
-                        className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
-                      >
-                        +7 Days
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleQuickScheduleOffset(shop, 30)}
-                        className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
-                      >
-                        +30 Days
-                      </button>
-                      {(shop.paymentBlockAt || scheduleDrafts[shop.id]) && (
-                        <button
-                          type="button"
-                          onClick={() => applyPaymentSchedule(shop, "", "")}
-                          className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm transition-colors cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Bottom Row: UI Message Control */}
-                  <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-light-outline-variant/60">
+          {/* SECTION: UI MESSAGES */}
+          {activeSection === "messages" && (
+            <>
+              <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <h1 className="font-headline text-headline-lg text-light-on-surface">
+                    UI Messages
+                  </h1>
+                  <p className="font-body text-body-md text-light-on-surface-variant">
+                    Push announcements to all shops or send a notice to an individual store.
+                  </p>
+                </div>
+                {shops.length > 0 && (
+                  <div className="relative w-full sm:w-64">
+                    <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+                      search
+                    </span>
                     <input
-                      type="text"
-                      value={draft}
-                      onChange={(e) =>
-                        setMessageDrafts((prev) => ({ ...prev, [shop.id]: e.target.value }))
-                      }
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleSaveShopMessage(shop);
+                      type="search"
+                      value={shopSearch}
+                      onChange={(e) => setShopSearch(e.target.value)}
+                      placeholder="Search shop or email..."
+                      className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-body-sm text-light-on-surface focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                    />
+                  </div>
+                )}
+              </section>
+
+              {shops.length > 0 && (
+                <form
+                  onSubmit={handleBroadcastAll}
+                  className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm"
+                >
+                  <div className="flex items-center gap-2 font-label text-label-md text-light-on-surface shrink-0">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      campaign
+                    </span>
+                    <span>All Shops</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={broadcastInput}
+                    onChange={(e) => setBroadcastInput(e.target.value)}
+                    placeholder="Send a message to every shop's UI..."
+                    className="flex-1 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                  />
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
+                    >
+                      Send to All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setBroadcastInput("");
+                        const res = await dispatch(broadcastShopMessageThunk(""));
+                        if (broadcastShopMessageThunk.fulfilled.match(res)) {
+                          setMessageDrafts({});
                         }
                       }}
-                      placeholder={`Message to show on ${shop.shopName}'s UI...`}
-                      className="flex-1 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-                    />
-                    <div className="flex gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveShopMessage(shop)}
-                        className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
-                      >
-                        Show on UI
-                      </button>
-                      {shop.uiMessage && (
-                        <button
-                          type="button"
-                          onClick={() => handleClearShopMessage(shop)}
-                          className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
+                      className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+                    >
+                      Clear All
+                    </button>
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </main>
+                </form>
+              )}
+
+              {searchedShops.length === 0 ? (
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-10 text-center text-body-md text-light-on-surface-variant">
+                  {shops.length === 0 ? "No authorized shops yet." : "No matching shops found."}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {searchedShops.map((shop) => {
+                    const draft = messageDrafts[shop.id] ?? "";
+                    return (
+                      <article
+                        key={shop.id}
+                        className="rounded-md border border-light-outline-variant bg-light-surface-container-lowest p-4 sm:p-5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-headline text-title-md text-light-on-surface">
+                              {shop.shopName}
+                            </h3>
+                            {shop.email && (
+                              <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                                ({shop.email})
+                              </span>
+                            )}
+                          </div>
+                          {shop.uiMessage && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-label text-label-sm">
+                              Active Notice
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={draft}
+                            onChange={(e) =>
+                              setMessageDrafts((prev) => ({ ...prev, [shop.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleSaveShopMessage(shop);
+                              }
+                            }}
+                            placeholder={`Message to show on ${shop.shopName}'s UI...`}
+                            className="flex-1 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                          />
+                          <div className="flex gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveShopMessage(shop)}
+                              className="px-4 py-2 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-label text-label-md transition-colors cursor-pointer"
+                            >
+                              Show on UI
+                            </button>
+                            {shop.uiMessage && (
+                              <button
+                                type="button"
+                                onClick={() => handleClearShopMessage(shop)}
+                                className="px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      </div>
 
       {toast && (
         <div
