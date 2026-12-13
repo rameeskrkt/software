@@ -452,7 +452,14 @@ function sanitizeLoadedShops(rawShops) {
               ...s.brand,
               name: s.brand.name !== undefined ? String(s.brand.name) : s.shopName || "Barkuva"
             }
-          : null
+          : null,
+      products: Array.isArray(s.products) ? s.products : [],
+      invoices: Array.isArray(s.invoices) ? s.invoices : [],
+      draftItems: Array.isArray(s.draftItems) ? s.draftItems : [],
+      gstSettings:
+        s.gstSettings && typeof s.gstSettings === "object"
+          ? { ...DEFAULT_GST, ...s.gstSettings }
+          : { ...DEFAULT_GST }
     };
   });
   return { clean, migrated };
@@ -841,8 +848,36 @@ function getAdminStatePayload() {
   };
 }
 
+function ensureShopWorkspace(shop) {
+  if (!shop) return null;
+  if (!Array.isArray(shop.products)) shop.products = [];
+  if (!Array.isArray(shop.invoices)) shop.invoices = [];
+  if (!Array.isArray(shop.draftItems)) shop.draftItems = [];
+  if (!shop.gstSettings || typeof shop.gstSettings !== "object") {
+    shop.gstSettings = { ...DEFAULT_GST };
+  }
+  return shop;
+}
+
+function getWorkspace(req) {
+  if (req?.auth?.role === "shop" && req.auth.shop?.id) {
+    const idx = (db.shops || []).findIndex((s) => s.id === req.auth.shop.id);
+    if (idx !== -1) {
+      return ensureShopWorkspace(db.shops[idx]);
+    }
+  }
+  return db;
+}
+
+function getActorLabel(req) {
+  if (req?.auth?.role === "shop") {
+    return `shop:${req.auth.shop?.shopName || "Shop"}`;
+  }
+  return req?.auth?.role || "admin";
+}
+
 function getShopStatePayload(shopId) {
-  const shop = (db.shops || []).find((s) => s.id === shopId);
+  const shop = ensureShopWorkspace((db.shops || []).find((s) => s.id === shopId));
   const shopBrand =
     shop?.brand && typeof shop.brand === "object"
       ? { ...DEFAULT_BRAND, ...shop.brand }
@@ -853,11 +888,11 @@ function getShopStatePayload(shopId) {
           customized: false
         };
   return {
-    products: db.products,
-    invoices: db.invoices,
-    draftItems: db.draftItems,
+    products: shop ? shop.products : [],
+    invoices: shop ? shop.invoices : [],
+    draftItems: shop ? shop.draftItems : [],
     brand: shopBrand,
-    gstSettings: db.gstSettings,
+    gstSettings: shop ? shop.gstSettings : { ...DEFAULT_GST },
     uiConfig: db.uiConfig,
     myShop: toPublicShop(shop),
     serverTime: Date.now()
@@ -874,7 +909,7 @@ function recordLog(source, action) {
   db.activityLog = [entry, ...(db.activityLog || [])].slice(0, 100);
 }
 
-function pushSseToClients(eventType = "state_update") {
+function pushSseToClients(eventType = "state_update", targetShopId = null) {
   for (const [res, meta] of sseClients.entries()) {
     try {
       if (meta.role === "admin") {
@@ -885,6 +920,7 @@ function pushSseToClients(eventType = "state_update") {
           })}\n\n`
         );
       } else if (meta.role === "shop" && meta.shopId) {
+        if (targetShopId && meta.shopId !== targetShopId) continue;
         const shop = (db.shops || []).find((s) => s.id === meta.shopId);
         if (!shop || shop.passwordVersion !== meta.pv) {
           res.write(`data: ${JSON.stringify({ type: "session_revoked" })}\n\n`);
@@ -905,13 +941,13 @@ function pushSseToClients(eventType = "state_update") {
   }
 }
 
-function commitAndBroadcast(source, action, eventType = "state_update") {
+function commitAndBroadcast(source, action, eventType = "state_update", targetShopId = null) {
   db.updatedAt = new Date().toISOString();
   if (action) {
     recordLog(source, action);
   }
   saveDatabase(db);
-  pushSseToClients(eventType);
+  pushSseToClients(eventType, targetShopId);
 }
 
 function broadcastAdminPresence(excludeRes = null) {
@@ -2017,7 +2053,9 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
     db.shops[idx] = { ...db.shops[idx], brand: updatedBrand };
     commitAndBroadcast(
       `shop:${db.shops[idx].shopName}`,
-      `Updated brand for ${db.shops[idx].shopName}${updatedBrand.name ? ` to "${updatedBrand.name}"` : " (logo only)"}`
+      `Updated brand for ${db.shops[idx].shopName}${updatedBrand.name ? ` to "${updatedBrand.name}"` : " (logo only)"}`,
+      "state_update",
+      db.shops[idx].id
     );
     return res.json({ ok: true, brand: updatedBrand });
   }
@@ -2039,28 +2077,38 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
 });
 
 app.put("/api/gst", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const nextGst = req.body?.gstSettings || req.body;
   const parsedRate = parseFloat(nextGst?.gstRate);
-  db.gstSettings = {
+  ws.gstSettings = {
     gstNumber: String(nextGst?.gstNumber || "").trim().toUpperCase(),
     gstRate: Number.isFinite(parsedRate) && parsedRate >= 0 && parsedRate <= 100 ? parsedRate : 8
   };
-  commitAndBroadcast(req.auth.role, `Updated GST settings (${db.gstSettings.gstRate}%)`);
-  res.json({ ok: true, gstSettings: db.gstSettings });
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Updated GST settings (${ws.gstSettings.gstRate}%)`,
+    "state_update",
+    targetShopId
+  );
+  res.json({ ok: true, gstSettings: ws.gstSettings });
 });
 
 // Products CRUD (Authenticated + unblocked shop or admin)
 app.get("/api/products", requireAuthenticated, (req, res) => {
-  res.json(db.products);
+  const ws = getWorkspace(req);
+  res.json(ws.products);
 });
 
 app.post("/api/products", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const entry = req.body?.product || req.body;
   if (!entry?.name) {
     return res.status(400).json({ error: "Product name is required" });
   }
   if (entry.id !== undefined) {
-    const existing = db.products.find((p) => Number(p.id) === Number(entry.id));
+    const existing = ws.products.find((p) => Number(p.id) === Number(entry.id));
     if (existing) {
       return res.status(200).json({ ok: true, product: existing });
     }
@@ -2069,7 +2117,7 @@ app.post("/api/products", requireWriteAccess, (req, res) => {
     id: entry.id || Date.now(),
     name: String(entry.name).trim(),
     category: String(entry.category || "General").trim() || "General",
-    sku: entry.sku || `SKU-${1000 + db.products.length + 1}`,
+    sku: entry.sku || `SKU-${1000 + ws.products.length + 1}`,
     variants: Number(entry.variants) || 1,
     cost: Number(entry.cost) || 0,
     retail: Number(entry.retail) || 0,
@@ -2077,102 +2125,144 @@ app.post("/api/products", requireWriteAccess, (req, res) => {
     status: entry.status || "Active",
     image: entry.image || ""
   };
-  db.products = [newProduct, ...db.products];
-  commitAndBroadcast(req.auth.role, `Added product "${newProduct.name}" (${newProduct.sku})`);
+  ws.products = [newProduct, ...ws.products];
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Added product "${newProduct.name}" (${newProduct.sku})`,
+    "state_update",
+    targetShopId
+  );
   res.status(201).json({ ok: true, product: newProduct });
 });
 
 app.put("/api/products/:id", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const id = Number(req.params.id);
   const entry = req.body?.product || req.body;
-  const idx = db.products.findIndex((p) => Number(p.id) === id);
+  const idx = ws.products.findIndex((p) => Number(p.id) === id);
   if (idx === -1) return res.status(404).json({ error: "Product not found" });
-  const updated = { ...db.products[idx], ...entry, id: db.products[idx].id };
-  db.products[idx] = updated;
-  commitAndBroadcast(req.auth.role, `Updated product "${updated.name}"`);
+  const updated = { ...ws.products[idx], ...entry, id: ws.products[idx].id };
+  ws.products[idx] = updated;
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Updated product "${updated.name}"`,
+    "state_update",
+    targetShopId
+  );
   res.json({ ok: true, product: updated });
 });
 
 app.patch("/api/products/:id/stock", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const id = Number(req.params.id);
   const delta = Number(req.body?.delta || 0);
   const exactStock = req.body?.stock;
-  const idx = db.products.findIndex((p) => Number(p.id) === id);
+  const idx = ws.products.findIndex((p) => Number(p.id) === id);
   if (idx === -1) return res.status(404).json({ error: "Product not found" });
   const threshold = Number(db.uiConfig?.storefront?.lowStockThreshold ?? 10);
-  const target = db.products[idx];
+  const target = ws.products[idx];
   const nextStock =
     exactStock !== undefined ? Math.max(0, Number(exactStock) || 0) : Math.max(0, target.stock + delta);
   const nextStatus = computeStockStatus(target.status, nextStock, threshold);
-  db.products[idx] = { ...target, stock: nextStock, status: nextStatus };
-  commitAndBroadcast(req.auth.role, `Adjusted "${target.name}" stock to ${nextStock}`);
-  res.json({ ok: true, product: db.products[idx] });
+  ws.products[idx] = { ...target, stock: nextStock, status: nextStatus };
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Adjusted "${target.name}" stock to ${nextStock}`,
+    "state_update",
+    targetShopId
+  );
+  res.json({ ok: true, product: ws.products[idx] });
 });
 
 app.patch("/api/products/:id/price", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const id = Number(req.params.id);
-  const idx = db.products.findIndex((p) => Number(p.id) === id);
+  const idx = ws.products.findIndex((p) => Number(p.id) === id);
   if (idx === -1) return res.status(404).json({ error: "Product not found" });
-  const target = db.products[idx];
+  const target = ws.products[idx];
   const cost = req.body?.cost !== undefined ? Math.max(0, Number(req.body.cost) || 0) : target.cost;
   const retail =
     req.body?.retail !== undefined ? Math.max(0, Number(req.body.retail) || 0) : target.retail;
-  db.products[idx] = { ...target, cost, retail };
-  commitAndBroadcast(req.auth.role, `Updated pricing for "${target.name}"`);
-  res.json({ ok: true, product: db.products[idx] });
+  ws.products[idx] = { ...target, cost, retail };
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Updated pricing for "${target.name}"`,
+    "state_update",
+    targetShopId
+  );
+  res.json({ ok: true, product: ws.products[idx] });
 });
 
 app.post("/api/products/bulk-price", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const category = req.body?.category || "All";
   const pctChange = Number(req.body?.pctChange || 0);
   const factor = 1 + pctChange / 100;
-  db.products = db.products.map((p) => {
+  ws.products = ws.products.map((p) => {
     if (category !== "All" && p.category !== category) return p;
     const nextRetail = Math.max(0, Math.round(p.retail * factor * 100) / 100);
     return { ...p, retail: nextRetail };
   });
   commitAndBroadcast(
-    req.auth.role,
-    `Applied ${pctChange > 0 ? `+${pctChange}` : pctChange}% price change to ${category}`
+    getActorLabel(req),
+    `Applied ${pctChange > 0 ? `+${pctChange}` : pctChange}% price change to ${category}`,
+    "state_update",
+    targetShopId
   );
   res.json({ ok: true });
 });
 
 app.delete("/api/products/:id", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const id = Number(req.params.id);
-  const target = db.products.find((p) => Number(p.id) === id);
+  const target = ws.products.find((p) => Number(p.id) === id);
   if (!target) return res.status(404).json({ error: "Product not found" });
-  db.products = db.products.filter((p) => Number(p.id) !== id);
-  commitAndBroadcast(req.auth.role, `Deleted product "${target.name}"`);
+  ws.products = ws.products.filter((p) => Number(p.id) !== id);
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Deleted product "${target.name}"`,
+    "state_update",
+    targetShopId
+  );
   res.json({ ok: true });
 });
 
 // Draft & Invoices (Authenticated + unblocked shop or admin)
 app.put("/api/draft", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
-  db.draftItems = items;
-  commitAndBroadcast(req.auth.role, null);
-  res.json({ ok: true, draftItems: db.draftItems });
+  ws.draftItems = items;
+  commitAndBroadcast(getActorLabel(req), null, "state_update", targetShopId);
+  res.json({ ok: true, draftItems: ws.draftItems });
 });
 
 app.get("/api/invoices", requireAuthenticated, (req, res) => {
-  res.json(db.invoices);
+  const ws = getWorkspace(req);
+  res.json(ws.invoices);
 });
 
 app.post("/api/invoices", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const { customer, phone, discountPct = 0, paymentMethod = "Cash", items, clientId } = req.body || {};
-  const invoiceItems = Array.isArray(items) ? items : db.draftItems;
+  const invoiceItems = Array.isArray(items) ? items : ws.draftItems;
   const safeClientId =
     typeof clientId === "string" && /^INV-\d{4}-\d{3,6}$/.test(clientId.trim())
       ? clientId.trim()
       : null;
   if (safeClientId) {
-    const duplicate = db.invoices.find((inv) => inv.id === safeClientId);
+    const duplicate = ws.invoices.find((inv) => inv.id === safeClientId);
     if (duplicate) {
       return res.status(200).json({ ok: true, invoice: duplicate });
     }
   }
-  const nums = db.invoices
+  const nums = ws.invoices
     .map((inv) => {
       const match = String(inv.id).match(/(\d+)$/);
       return match ? parseInt(match[1], 10) : 0;
@@ -2197,9 +2287,9 @@ app.post("/api/invoices", requireWriteAccess, (req, res) => {
     items: invoiceItems.map((i) => ({ ...i }))
   };
 
-  db.invoices = [newInvoice, ...db.invoices];
+  ws.invoices = [newInvoice, ...ws.invoices];
   const threshold = Number(db.uiConfig?.storefront?.lowStockThreshold ?? 10);
-  db.products = db.products.map((p) => {
+  ws.products = ws.products.map((p) => {
     const billedQty = invoiceItems.reduce((sum, item) => {
       const match = item.productId ? item.productId === p.id : item.sku === p.sku && item.name === p.name;
       return match ? sum + item.qty : sum;
@@ -2213,49 +2303,65 @@ app.post("/api/invoices", requireWriteAccess, (req, res) => {
     return { ...p, stock: nextStock, status: nextStatus };
   });
 
-  commitAndBroadcast(req.auth.role, `Generated invoice ${newId} for ${newInvoice.customer}`);
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Generated invoice ${newId} for ${newInvoice.customer}`,
+    "state_update",
+    targetShopId
+  );
   res.status(201).json({ ok: true, invoice: newInvoice });
 });
 
 app.put("/api/invoices/:id", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const invoiceId = req.params.id;
-  const idx = db.invoices.findIndex((inv) => inv.id === invoiceId);
+  const idx = ws.invoices.findIndex((inv) => inv.id === invoiceId);
   if (idx === -1) return res.status(404).json({ error: "Invoice not found" });
   const now = new Date();
   const editedTime = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true });
   const { customer, phone, discountPct, paymentMethod, items, status } = req.body || {};
-  db.invoices[idx] = {
-    ...db.invoices[idx],
-    customer: customer ?? db.invoices[idx].customer,
-    phone: phone ?? db.invoices[idx].phone,
-    discountPct: discountPct ?? db.invoices[idx].discountPct ?? 0,
-    paymentMethod: paymentMethod ?? db.invoices[idx].paymentMethod ?? "Cash",
-    status: status ?? db.invoices[idx].status,
-    items: Array.isArray(items) ? items.map((i) => ({ ...i })) : db.invoices[idx].items,
+  ws.invoices[idx] = {
+    ...ws.invoices[idx],
+    customer: customer ?? ws.invoices[idx].customer,
+    phone: phone ?? ws.invoices[idx].phone,
+    discountPct: discountPct ?? ws.invoices[idx].discountPct ?? 0,
+    paymentMethod: paymentMethod ?? ws.invoices[idx].paymentMethod ?? "Cash",
+    status: status ?? ws.invoices[idx].status,
+    items: Array.isArray(items) ? items.map((i) => ({ ...i })) : ws.invoices[idx].items,
     editedAt: now.getTime(),
     editedTime
   };
-  commitAndBroadcast(req.auth.role, `Updated invoice ${invoiceId}`);
-  res.json({ ok: true, invoice: db.invoices[idx] });
+  commitAndBroadcast(getActorLabel(req), `Updated invoice ${invoiceId}`, "state_update", targetShopId);
+  res.json({ ok: true, invoice: ws.invoices[idx] });
 });
 
 app.patch("/api/invoices/:id/status", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const invoiceId = req.params.id;
-  const idx = db.invoices.findIndex((inv) => inv.id === invoiceId);
+  const idx = ws.invoices.findIndex((inv) => inv.id === invoiceId);
   if (idx === -1) return res.status(404).json({ error: "Invoice not found" });
-  const current = db.invoices[idx];
+  const current = ws.invoices[idx];
   const nextStatus = req.body?.status || (current.status === "Paid" ? "Pending" : "Paid");
-  db.invoices[idx] = { ...current, status: nextStatus };
-  commitAndBroadcast(req.auth.role, `Marked invoice ${invoiceId} as ${nextStatus}`);
-  res.json({ ok: true, invoice: db.invoices[idx] });
+  ws.invoices[idx] = { ...current, status: nextStatus };
+  commitAndBroadcast(
+    getActorLabel(req),
+    `Marked invoice ${invoiceId} as ${nextStatus}`,
+    "state_update",
+    targetShopId
+  );
+  res.json({ ok: true, invoice: ws.invoices[idx] });
 });
 
 app.delete("/api/invoices/:id", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const invoiceId = req.params.id;
-  const exists = db.invoices.some((inv) => inv.id === invoiceId);
+  const exists = ws.invoices.some((inv) => inv.id === invoiceId);
   if (!exists) return res.status(404).json({ error: "Invoice not found" });
-  db.invoices = db.invoices.filter((inv) => inv.id !== invoiceId);
-  commitAndBroadcast(req.auth.role, `Deleted invoice ${invoiceId}`);
+  ws.invoices = ws.invoices.filter((inv) => inv.id !== invoiceId);
+  commitAndBroadcast(getActorLabel(req), `Deleted invoice ${invoiceId}`, "state_update", targetShopId);
   res.json({ ok: true });
 });
 
@@ -2274,14 +2380,21 @@ app.get("/api/backup/export", requireAdmin, (req, res) => {
 });
 
 app.post("/api/backup/import", requireWriteAccess, (req, res) => {
+  const ws = getWorkspace(req);
+  const targetShopId = req.auth.role === "shop" ? req.auth.shop?.id || null : null;
   const data = req.body?.data || req.body;
-  if (Array.isArray(data?.products)) db.products = data.products;
-  if (Array.isArray(data?.invoices)) db.invoices = data.invoices;
-  if (data?.brand && typeof data.brand === "object") db.brand = { ...DEFAULT_BRAND, ...data.brand };
+  if (Array.isArray(data?.products)) ws.products = data.products;
+  if (Array.isArray(data?.invoices)) ws.invoices = data.invoices;
+  if (data?.brand && typeof data.brand === "object") ws.brand = { ...DEFAULT_BRAND, ...data.brand };
   if (data?.gstSettings && typeof data.gstSettings === "object") {
-    db.gstSettings = { ...DEFAULT_GST, ...data.gstSettings };
+    ws.gstSettings = { ...DEFAULT_GST, ...data.gstSettings };
   }
-  commitAndBroadcast(req.auth.role, "Restored data from JSON backup");
+  commitAndBroadcast(
+    getActorLabel(req),
+    "Restored data from JSON backup",
+    "state_update",
+    targetShopId
+  );
   res.json({ ok: true });
 });
 
