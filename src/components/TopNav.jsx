@@ -3,7 +3,8 @@ const NAV_ITEMS = [
   { id: "catalog", label: "Catalog" },
   { id: "inventory", label: "Inventory" },
   { id: "pricing", label: "Pricing" },
-  { id: "billing", label: "Billing" }
+  { id: "billing", label: "Billing" },
+  { id: "about", label: "About" }
 ];
 const ICON_OPTIONS = [
   "inventory_2",

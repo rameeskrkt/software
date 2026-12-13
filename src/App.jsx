@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import paymentQrImg from "./assets/payment-qr.png";
+import { AboutView } from "./components/AboutView";
 import { BillingView } from "./components/BillingView";
 import { InventoryView } from "./components/InventoryView";
 import { PricingView } from "./components/PricingView";
@@ -592,8 +593,8 @@ export default function App() {
         onExportBackup={handleExportBackup}
         onImportBackup={(data) => dispatch(importBackupThunk(data))}
         onPrimaryAction={handlePrimaryAction}
-        visibleTabs={{ catalog: true, inventory: true, pricing: true, billing: true }}
-        showPrimaryAction={true}
+        visibleTabs={{ catalog: true, inventory: true, pricing: true, billing: true, about: true }}
+        showPrimaryAction={activeTab !== "about"}
         showBrandCustomizer={true}
         primaryActionLabel={uiConfig?.storefront?.primaryActionLabel}
         readOnlyMode={false}
@@ -670,6 +671,15 @@ export default function App() {
             brandName={activeShopName}
             gstSettings={gstSettings}
             onUpdateGstSettings={(nextGst) => dispatch(updateGstThunk(nextGst))}
+          />
+        )}
+
+        {activeTab === "about" && (
+          <AboutView
+            brandName={brand?.name || "Barkuva"}
+            shopName={currentUser?.shopName}
+            brandLogo={brand?.logoImage}
+            brandIcon={brand?.icon}
           />
         )}
       </main>
