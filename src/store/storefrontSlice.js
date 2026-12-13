@@ -51,7 +51,7 @@ const DEFAULT_UI_CONFIG = {
     readOnlyMode: false,
     catalogTitle: "Product Catalog",
     catalogSubtitle:
-      "Manage SKUs, studio costs, retail pricing, and stock levels across your collections.",
+      "Manage SKUs, unit costs, retail pricing, and stock levels across your categories.",
     primaryActionLabel: ""
   },
   remoteCommand: null
@@ -531,7 +531,7 @@ export const bulkPriceAdjustThunk = createAsyncThunk(
   "storefront/bulkPriceAdjust",
   async ({ category, pctChange }, { dispatch, getState }) => {
     dispatch(bulkPriceLocal({ category, pctChange }));
-    const scopeLabel = category === "All" ? "all collections" : category;
+    const scopeLabel = category === "All" ? "all categories" : category;
     dispatch(
       setToast(
         `Applied ${pctChange > 0 ? `+${pctChange}` : pctChange}% retail adjustment to ${scopeLabel}`

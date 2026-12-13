@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react";
-import { PRODUCT_CATEGORIES } from "../data/seedData";
+import { useEffect, useMemo, useState } from "react";
 import { calcMargin } from "../utils/export";
 import { ProductThumbnail } from "./ProductThumbnail";
 import { StatusBadge } from "./StatusBadge";
@@ -10,31 +9,53 @@ export const ProductCatalogView = ({
   currencySymbol = "₹",
   lowStockThreshold = 10,
   catalogTitle = "Product Catalog",
-  catalogSubtitle = "Manage SKUs, studio costs, retail pricing, and stock levels across your collections."
+  catalogSubtitle = "Manage SKUs, unit costs, retail pricing, and stock levels across your categories."
 }) => {
   const [activeCategory, setActiveCategory] = useState("All");
+  const [statusFilter, setStatusFilter] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortKey, setSortKey] = useState(null);
   const [sortDir, setSortDir] = useState("asc");
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
+
+  const dynamicCategories = useMemo(() => {
+    const seen = new Set();
+    for (const p of products) {
+      const cat = String(p.category || "").trim();
+      if (cat) seen.add(cat);
+    }
+    return [...seen];
+  }, [products]);
+
+  useEffect(() => {
+    if (activeCategory !== "All" && !dynamicCategories.includes(activeCategory)) {
+      setActiveCategory("All");
+    }
+  }, [activeCategory, dynamicCategories]);
+
   const kpis = useMemo(() => {
     const total = products.length;
-    const collectionsCount = new Set(products.map((p) => p.category)).size;
+    const categoriesCount = dynamicCategories.length;
     const avgMargin = products.reduce((sum, p) => sum + calcMargin(p.cost, p.retail), 0) / (total || 1);
     const lowStockCount = products.filter(
       (p) => p.stock <= lowStockThreshold
     ).length;
     const outOfStockCount = products.filter((p) => p.stock === 0).length;
-    return { total, collectionsCount, avgMargin, lowStockCount, outOfStockCount };
-  }, [products, lowStockThreshold]);
+    return { total, categoriesCount, avgMargin, lowStockCount, outOfStockCount };
+  }, [products, dynamicCategories, lowStockThreshold]);
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((p) => {
       const matchesCat = activeCategory === "All" || p.category === activeCategory;
-      const matchesQuery = !q || p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
+      const matchesStatus = statusFilter === "All" || p.status === statusFilter;
+      const matchesQuery =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        String(p.category || "").toLowerCase().includes(q);
       const matchesLowStock = !showLowStockOnly || p.stock <= lowStockThreshold;
-      return matchesCat && matchesQuery && matchesLowStock;
+      return matchesCat && matchesStatus && matchesQuery && matchesLowStock;
     });
     if (!sortKey) return list;
     return [...list].sort((a, b) => {
@@ -54,7 +75,7 @@ export const ProductCatalogView = ({
       const numCmp = Number(valA) - Number(valB);
       return sortDir === "asc" ? numCmp : -numCmp;
     });
-  }, [products, activeCategory, searchQuery, sortKey, sortDir, showLowStockOnly, lowStockThreshold]);
+  }, [products, activeCategory, statusFilter, searchQuery, sortKey, sortDir, showLowStockOnly, lowStockThreshold]);
   const handleSort = (key) => {
     if (sortKey === key) {
       setSortDir((prev) => prev === "asc" ? "desc" : "asc");
@@ -65,10 +86,11 @@ export const ProductCatalogView = ({
   };
   const clearFilters = () => {
     setActiveCategory("All");
+    setStatusFilter("All");
     setSearchQuery("");
     setShowLowStockOnly(false);
   };
-  const filterOptions = ["All", ...PRODUCT_CATEGORIES];
+  const filterOptions = ["All", ...dynamicCategories];
   return <div className="flex flex-col gap-gutter-lg">
       {
     /* Page Header */
@@ -124,7 +146,7 @@ export const ProductCatalogView = ({
               {kpis.total}
             </p>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              across {kpis.collectionsCount} {kpis.collectionsCount === 1 ? "collection" : "collections"}
+              across {kpis.categoriesCount} {kpis.categoriesCount === 1 ? "category" : "categories"}
             </span>
           </div>
         </article>
@@ -170,7 +192,7 @@ export const ProductCatalogView = ({
               {kpis.avgMargin.toFixed(1)}%
             </p>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              {sortKey === "margin" ? `sorted ${sortDir === "desc" ? "high → low" : "low → high"}` : "retail vs. studio cost"}
+              {sortKey === "margin" ? `sorted ${sortDir === "desc" ? "high → low" : "low → high"}` : "retail vs. unit cost"}
             </span>
           </div>
         </article>
@@ -241,61 +263,58 @@ export const ProductCatalogView = ({
         <div
     className="flex flex-wrap items-center gap-gutter-sm"
     role="group"
-    aria-label="Filter by collection"
+    aria-label="Filter by category"
   >
           {filterOptions.map((cat) => {
     const isActive = activeCategory === cat;
+    const count = cat === "All" ? products.length : products.filter((p) => p.category === cat).length;
     return <button
       key={cat}
       type="button"
       aria-pressed={isActive}
       onClick={() => setActiveCategory(cat)}
-      className={`inline-flex items-center px-3 py-1.5 rounded-full transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${isActive ? "bg-light-primary text-light-on-primary" : "bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${isActive ? "bg-light-primary text-light-on-primary" : "bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
     >
                 <span className="font-label text-label-md">
                   {cat === "All" ? "All Products" : cat}
+                </span>
+                <span className={`font-mono text-[11px] tabular-nums ${isActive ? "text-white/85" : "text-light-on-surface-variant/80"}`}>
+                  {count}
                 </span>
               </button>;
   })}
         </div>
 
-        <div className="flex items-center gap-gutter-sm w-full lg:w-auto">
-          <div className="relative flex items-center w-full sm:w-84">
-            <label htmlFor="catalog-product-search" className="sr-only font-label text-label-md">
-              Search products
-            </label>
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-gutter-sm">
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="w-full sm:w-36 px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+          >
+            <option value="All">All Status</option>
+            <option value="Active">Active</option>
+            <option value="Low Stock">Low Stock</option>
+            <option value="Out of Stock">Out of Stock</option>
+            <option value="Draft">Draft</option>
+          </select>
+
+          <label className="relative flex items-center w-full sm:w-72">
+            <span className="sr-only font-label text-label-md">Search products</span>
             <span
-              className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
-              aria-hidden="true"
-            >
+    className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none"
+    aria-hidden="true"
+  >
               search
             </span>
             <input
-              id="catalog-product-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search product name or SKU..."
-              className="w-full h-10 pl-9 pr-24 rounded-md bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant/80 border border-light-outline-variant hover:border-light-outline text-body-md focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/15 transition-all"
-            />
-            {searchQuery && (
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                <span className="px-1.5 py-0.5 rounded bg-light-surface-container-low font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                  {filteredProducts.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear product search"
-                  className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface cursor-pointer transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    close
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
+    type="search"
+    value={searchQuery}
+    onChange={(e) => setSearchQuery(e.target.value)}
+    placeholder="Search name, SKU or category..."
+    className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change"
+  />
+          </label>
         </div>
       </section>
 

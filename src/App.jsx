@@ -982,7 +982,7 @@ export default function App() {
             catalogTitle={uiConfig?.storefront?.catalogTitle || "Product Catalog"}
             catalogSubtitle={
               uiConfig?.storefront?.catalogSubtitle ||
-              "Manage SKUs, studio costs, retail pricing, and stock levels across your collections."
+              "Manage SKUs, unit costs, retail pricing, and stock levels across your categories."
             }
           />
         )}
@@ -1058,6 +1058,7 @@ export default function App() {
         isOpen={drawerOpen}
         product={editingProduct}
         nextSku={nextAutoSku}
+        existingCategories={[...new Set(products.map((p) => String(p.category || "").trim()).filter(Boolean))]}
         onClose={() => {
           setDrawerOpen(false);
           setEditingProductId(null);

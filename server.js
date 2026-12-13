@@ -100,7 +100,7 @@ export const DEFAULT_UI_CONFIG = {
     readOnlyMode: false,
     catalogTitle: "Product Catalog",
     catalogSubtitle:
-      "Manage SKUs, studio costs, retail pricing, and stock levels across your collections.",
+      "Manage SKUs, unit costs, retail pricing, and stock levels across your categories.",
     primaryActionLabel: ""
   },
   remoteCommand: null
@@ -2006,7 +2006,7 @@ app.post("/api/products", requireWriteAccess, (req, res) => {
   const newProduct = {
     id: entry.id || Date.now(),
     name: String(entry.name).trim(),
-    category: entry.category || "Ceramics",
+    category: String(entry.category || "General").trim() || "General",
     sku: entry.sku || `SKU-${1000 + db.products.length + 1}`,
     variants: Number(entry.variants) || 1,
     cost: Number(entry.cost) || 0,

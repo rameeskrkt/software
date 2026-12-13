@@ -1,4 +1,16 @@
-export const PRODUCT_CATEGORIES = ["Ceramics", "Textiles", "Lighting", "Woodwork"];
+export const PRODUCT_CATEGORIES = [
+  "General",
+  "Groceries",
+  "Beverages",
+  "Electronics",
+  "Clothing",
+  "Footwear",
+  "Beauty & Care",
+  "Home & Living",
+  "Stationery",
+  "Hardware",
+  "Accessories"
+];
 export const INITIAL_PRODUCTS = [
   {
     id: 1,

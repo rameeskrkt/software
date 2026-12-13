@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { PRODUCT_CATEGORIES } from "../data/seedData";
 import { calcMargin } from "../utils/export";
 import { ProductThumbnail } from "./ProductThumbnail";
 export const PricingView = ({
@@ -10,6 +9,14 @@ export const PricingView = ({
 }) => {
   const [targetCollection, setTargetCollection] = useState("All");
   const [pctAdjustment, setPctAdjustment] = useState("5");
+  const categoryOptions = useMemo(() => {
+    const seen = new Set();
+    for (const p of products) {
+      const cat = String(p.category || "").trim();
+      if (cat) seen.add(cat);
+    }
+    return [...seen];
+  }, [products]);
   const kpis = useMemo(() => {
     const count = products.length || 1;
     const avgRetail = products.reduce((sum, p) => sum + p.retail, 0) / count;
@@ -36,7 +43,7 @@ export const PricingView = ({
             Pricing &amp; Margins
           </h1>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            Fine-tune unit costs, retail pricing, and collection markups synced directly to billing.
+            Fine-tune unit costs, retail pricing, and category markups synced directly to billing.
           </p>
         </div>
       </section>
@@ -125,15 +132,15 @@ export const PricingView = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-end gap-gutter-md flex-1">
           <label className="flex flex-col gap-1.5 lg:w-56">
             <span className="font-label text-label-md text-light-on-surface">
-              Target collection
+              Target category
             </span>
             <select
     value={targetCollection}
     onChange={(e) => setTargetCollection(e.target.value)}
     className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
   >
-              <option value="All">All Collections</option>
-              {PRODUCT_CATEGORIES.map((cat) => <option key={cat} value={cat}>
+              <option value="All">All Categories</option>
+              {categoryOptions.map((cat) => <option key={cat} value={cat}>
                   {cat}
                 </option>)}
             </select>

@@ -1,10 +1,22 @@
 import { useEffect, useState } from "react";
-const CATEGORY_ICONS = {
-  Ceramics: "coffee",
-  Textiles: "texture",
-  Lighting: "light",
-  Woodwork: "carpenter"
-};
+function getCategoryIcon(category) {
+  const key = String(category || "").toLowerCase();
+  if (key.includes("grocer") || key.includes("food") || key.includes("super")) return "shopping_basket";
+  if (key.includes("beverag") || key.includes("drink") || key.includes("cafe") || key.includes("tea")) return "local_cafe";
+  if (key.includes("electron") || key.includes("mobile") || key.includes("phone") || key.includes("tech")) return "devices";
+  if (key.includes("cloth") || key.includes("garment") || key.includes("fashion") || key.includes("apparel")) return "checkroom";
+  if (key.includes("foot") || key.includes("shoe")) return "steps";
+  if (key.includes("beauty") || key.includes("cosmet") || key.includes("care") || key.includes("perfum")) return "spa";
+  if (key.includes("station") || key.includes("book")) return "menu_book";
+  if (key.includes("hardw") || key.includes("tool") || key.includes("auto")) return "build";
+  if (key.includes("pharm") || key.includes("med") || key.includes("health")) return "medication";
+  if (key.includes("ceram")) return "coffee";
+  if (key.includes("textil")) return "texture";
+  if (key.includes("light")) return "light";
+  if (key.includes("wood")) return "carpenter";
+  if (key.includes("access")) return "local_mall";
+  return "inventory_2";
+}
 export const ProductThumbnail = ({
   src,
   alt,
@@ -21,7 +33,7 @@ export const ProductThumbnail = ({
       className={`${sizeClass} rounded border border-light-outline-variant bg-light-surface-container-low text-light-primary flex items-center justify-center shrink-0`}
     >
         <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-          {CATEGORY_ICONS[category] || "inventory_2"}
+          {getCategoryIcon(category)}
         </span>
       </div>;
   }

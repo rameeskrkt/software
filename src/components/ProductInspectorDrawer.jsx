@@ -44,13 +44,14 @@ export const ProductInspectorDrawer = ({
   isOpen,
   product,
   nextSku,
+  existingCategories = [],
   onClose,
   onSave,
   onDelete
 }) => {
   const [name, setName] = useState("");
   const [sku, setSku] = useState(nextSku || "SKU-1001");
-  const [category, setCategory] = useState("Ceramics");
+  const [category, setCategory] = useState("General");
   const [cost, setCost] = useState("20.00");
   const [retail, setRetail] = useState("55.00");
   const [stock, setStock] = useState("25");
@@ -77,7 +78,7 @@ export const ProductInspectorDrawer = ({
     } else {
       setName("");
       setSku(nextSku || "SKU-1001");
-      setCategory("Ceramics");
+      setCategory(existingCategories[0] || "General");
       setCost("20.00");
       setRetail("55.00");
       setStock("25");
@@ -119,6 +120,7 @@ export const ProductInspectorDrawer = ({
       setImageBusy(false);
     }
   };
+  const categorySuggestions = [...new Set([...existingCategories, ...PRODUCT_CATEGORIES].filter(Boolean))];
   const marginPct = calcMargin(parsedCost, parsedRetail);
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -128,7 +130,7 @@ export const ProductInspectorDrawer = ({
       {
         name: trimmedName,
         sku: sku.trim().toUpperCase() || "SKU-1001",
-        category,
+        category: category.trim() || "General",
         cost: parsedCost,
         retail: parsedRetail,
         stock: Math.max(0, parseInt(stock, 10) || 0),
@@ -205,23 +207,25 @@ export const ProductInspectorDrawer = ({
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="font-label text-label-md text-light-on-surface">Collection</span>
-              <select
+              <span className="font-label text-label-md text-light-on-surface">Category</span>
+              <input
+    type="text"
+    list="drawer-category-options"
     value={category}
     onChange={(e) => setCategory(e.target.value)}
-    className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-  >
-                {PRODUCT_CATEGORIES.map((cat) => <option key={cat} value={cat}>
-                    {cat}
-                  </option>)}
-              </select>
+    placeholder="e.g. Groceries, Electronics..."
+    className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+  />
+              <datalist id="drawer-category-options">
+                {categorySuggestions.map((cat) => <option key={cat} value={cat} />)}
+              </datalist>
             </label>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <label className="flex flex-col gap-1.5">
               <span className="font-label text-label-md text-light-on-surface">
-                Studio cost ($)
+                Unit cost (₹)
               </span>
               <input
     type="number"
@@ -236,7 +240,7 @@ export const ProductInspectorDrawer = ({
 
             <label className="flex flex-col gap-1.5">
               <span className="font-label text-label-md text-light-on-surface">
-                Retail price ($)
+                Retail price (₹)
               </span>
               <input
     type="number"
