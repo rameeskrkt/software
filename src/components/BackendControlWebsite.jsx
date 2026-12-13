@@ -400,7 +400,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col font-body">
       {/* Header */}
       <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
-        <div className="w-full px-4 sm:px-6 h-16 flex items-center justify-between gap-gutter-lg">
+        <div className="w-full px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -442,58 +442,111 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
             </div>
 
             <div
-              title={`${adminOnlineCount} user(s) currently have Admin Dashboard open • ${stats.online} shop(s) online`}
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-label-sm whitespace-nowrap shrink-0"
+              className="hidden md:inline-flex items-center rounded-md border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-[12px] whitespace-nowrap shrink-0 divide-x divide-light-outline-variant/70"
             >
-              <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
-                group
+              <span
+                title={`${adminOnlineCount} user(s) currently have the Admin Dashboard open`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 tabular-nums"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true" />
+                <span>
+                  Backend On: <strong>{adminOnlineCount}</strong>
+                </span>
               </span>
-              <span className="tabular-nums">
-                Backend On: <strong>{adminOnlineCount}</strong>
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSection("shops");
+                  setFilter("online");
+                }}
+                title={`${stats.online} shop(s) / user(s) currently online on storefront — click to view`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 tabular-nums hover:bg-light-surface-container transition-colors cursor-pointer"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+                <span>
+                  Users On: <strong>{stats.online}</strong>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSection("shops");
+                  setFilter("all");
+                }}
+                title={`${stats.total} total registered shop(s) / user(s) — click to view all`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 tabular-nums hover:bg-light-surface-container transition-colors cursor-pointer rounded-r-md"
+              >
+                <span className="material-symbols-outlined text-[14px] text-light-on-surface-variant" aria-hidden="true">
+                  group
+                </span>
+                <span>
+                  Total Users: <strong>{stats.total}</strong>
+                </span>
+              </button>
             </div>
 
             <a
               href={storefrontUrl || "/"}
               target={storefrontUrl ? "_blank" : undefined}
               rel={storefrontUrl ? "noopener noreferrer" : undefined}
+              title="Open Storefront"
               onClick={(e) => {
                 if (!storefrontUrl && onNavigateStorefront) {
                   e.preventDefault();
                   onNavigateStorefront();
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 open_in_new
               </span>
-              <span className="hidden lg:inline">Open Storefront</span>
+              <span className="hidden xl:inline">Open Storefront</span>
             </a>
 
             <button
               type="button"
               onClick={() => dispatch(adminLogoutThunk())}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer"
+              title="Lock Admin Dashboard"
+              className="inline-flex items-center gap-1.5 px-2.5 xl:px-3.5 py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 logout
               </span>
-              <span className="hidden sm:inline">Lock</span>
+              <span className="hidden xl:inline">Lock</span>
             </button>
           </div>
         </div>
 
-        {/* Mobile Clock & Active Backend Strip */}
-        <div className="flex md:hidden items-center justify-between gap-2 px-4 py-1.5 border-t border-light-outline-variant/60 bg-light-surface-container-low/50 text-[11px] font-label text-light-on-surface-variant">
-          <span className="inline-flex items-center gap-1.5 tabular-nums">
-            <span className="material-symbols-outlined text-[14px] text-light-primary" aria-hidden="true">
-              group
-            </span>
-            <span>
+        {/* Mobile Clock & Active Users Strip */}
+        <div className="flex md:hidden flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-1.5 border-t border-light-outline-variant/60 bg-light-surface-container-low/50 text-[11px] font-label text-light-on-surface-variant">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-light-primary" aria-hidden="true" />
               Backend On: <strong className="text-light-on-surface">{adminOnlineCount}</strong>
             </span>
-          </span>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection("shops");
+                setFilter("online");
+              }}
+              className="inline-flex items-center gap-1 cursor-pointer hover:text-light-on-surface"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-success" aria-hidden="true" />
+              Users On: <strong className="text-light-on-surface">{stats.online}</strong>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection("shops");
+                setFilter("all");
+              }}
+              className="inline-flex items-center gap-1 cursor-pointer hover:text-light-on-surface"
+            >
+              Total Users: <strong className="text-light-on-surface">{stats.total}</strong>
+            </button>
+          </div>
           <span className="tabular-nums text-light-on-surface font-medium whitespace-nowrap">
             {formattedTime} · {formattedDate}
           </span>
