@@ -182,9 +182,11 @@ function buildInvoiceHtml(invoice, storeName = "Kevantra", gstSettings = { gstNu
 
     <div style="border-top: 1px dashed #444; margin: 8px 0;"></div>
 
-    <div style="text-align: center; font-size: 12px; color: #222; padding-top: 2px;">
-      <div>No of Items: ${itemsCount}, Total Quantity: ${totalQty}</div>
-      <div style="margin-top: 6px; font-weight: 600;">Thank you for your visit!</div>
+    <div style="text-align: left; font-size: 12px; color: #222; padding-top: 2px;">
+      No of Items: ${itemsCount}, Total Quantity: ${totalQty}
+    </div>
+    <div style="text-align: center; font-size: 12px; color: #222; margin-top: 8px; font-weight: 600;">
+      Thank you for your visit!
     </div>
   </div>
 </body>
