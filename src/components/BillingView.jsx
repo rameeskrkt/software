@@ -2,6 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { calcInvoiceTotals, downloadInvoiceDocument, printInvoiceDocument } from "../utils/export";
 import { ProductThumbnail } from "./ProductThumbnail";
 import { StatusBadge } from "./StatusBadge";
+
+const formatInr = (value) =>
+  Number(value || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+
+const formatPickerLabel = (p) => (p ? `${p.name} — ₹${formatInr(p.retail)}` : "");
 export const BillingView = ({
   products,
   invoices,
@@ -33,19 +41,19 @@ export const BillingView = ({
   const [discountInput, setDiscountInput] = useState("0");
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [selectedProductId, setSelectedProductId] = useState(products[0]?.id || "");
-  const [productQuery, setProductQuery] = useState(() =>
-    products[0] ? `${products[0].name} — ₹${products[0].retail.toFixed(2)}` : ""
-  );
+  const [productQuery, setProductQuery] = useState(() => formatPickerLabel(products[0]));
   const [productMenuOpen, setProductMenuOpen] = useState(false);
+  const [activePickerIndex, setActivePickerIndex] = useState(0);
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [editingInvoiceId, setEditingInvoiceId] = useState(null);
   const [confirmDeleteInvoiceId, setConfirmDeleteInvoiceId] = useState(null);
   const productPickerRef = useRef(null);
+  const productSearchInputRef = useRef(null);
   const [qtyInput, setQtyInput] = useState("2");
   useEffect(() => {
     if (products.length > 0 && !products.some((p) => p.id === selectedProductId)) {
       setSelectedProductId(products[0].id);
-      setProductQuery(`${products[0].name} — ₹${products[0].retail.toFixed(2)}`);
+      setProductQuery(formatPickerLabel(products[0]));
     }
   }, [products, selectedProductId]);
   useEffect(() => {
@@ -59,13 +67,16 @@ export const BillingView = ({
   }, []);
   const filteredPickerProducts = useMemo(() => {
     const selectedProduct = products.find((p) => p.id === selectedProductId);
-    const selectedLabel = selectedProduct ? `${selectedProduct.name} — ₹${selectedProduct.retail.toFixed(2)}` : "";
+    const selectedLabel = formatPickerLabel(selectedProduct);
     const q = productQuery.trim().toLowerCase();
     if (!q || productQuery === selectedLabel) return products;
     return products.filter(
       (p) => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.category.toLowerCase().includes(q)
     );
   }, [products, productQuery, selectedProductId]);
+  useEffect(() => {
+    setActivePickerIndex(0);
+  }, [productQuery, productMenuOpen]);
   const nextInvoiceId = useMemo(() => {
     const nums = invoices.map((inv) => {
       const match = inv.id.match(/(\d+)$/);
@@ -363,100 +374,98 @@ export const BillingView = ({
                 </label>
                 <div className="relative">
                   <span
-                    className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                    aria-hidden="true"
-                  >
+    className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+    aria-hidden="true"
+  >
                     search
                   </span>
                   <input
-                    id="billing-product-search"
-                    type="text"
-                    value={productQuery}
-                    onFocus={() => setProductMenuOpen(true)}
-                    onChange={(e) => {
-                      setProductQuery(e.target.value);
-                      setProductMenuOpen(true);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        setProductMenuOpen(false);
-                      } else if (e.key === "Enter" && filteredPickerProducts.length > 0) {
-                        e.preventDefault();
-                        const pick = filteredPickerProducts[0];
-                        setSelectedProductId(pick.id);
-                        setProductQuery(`${pick.name} — ₹${pick.retail.toFixed(2)}`);
-                        setProductMenuOpen(false);
-                      }
-                    }}
-                    placeholder="Search product by name, SKU, or category..."
-                    autoComplete="off"
-                    className="w-full h-10 pl-9 pr-14 rounded-md bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant/80 border border-light-outline-variant hover:border-light-outline text-body-md focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/15 transition-all"
-                  />
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-                    {productQuery && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProductQuery("");
-                          setProductMenuOpen(true);
-                        }}
-                        aria-label="Clear product search"
-                        className="w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface cursor-pointer transition-colors"
-                      >
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                          close
-                        </span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setProductMenuOpen((o) => !o)}
-                      aria-label={productMenuOpen ? "Close product list" : "Open product list"}
-                      className="w-6 h-6 rounded inline-flex items-center justify-center text-light-on-surface-variant hover:text-light-on-surface cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        {productMenuOpen ? "expand_less" : "expand_more"}
+    ref={productSearchInputRef}
+    id="billing-product-search"
+    type="text"
+    value={productQuery}
+    onFocus={() => setProductMenuOpen(true)}
+    onChange={(e) => {
+      setProductQuery(e.target.value);
+      setProductMenuOpen(true);
+    }}
+    onKeyDown={(e) => {
+      if (e.key === "Escape") {
+        setProductMenuOpen(false);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setProductMenuOpen(true);
+        setActivePickerIndex((idx) =>
+          filteredPickerProducts.length > 0 ? Math.min(idx + 1, filteredPickerProducts.length - 1) : 0
+        );
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActivePickerIndex((idx) => Math.max(idx - 1, 0));
+      } else if (e.key === "Enter" && filteredPickerProducts.length > 0) {
+        e.preventDefault();
+        const pick = filteredPickerProducts[activePickerIndex] || filteredPickerProducts[0];
+        setSelectedProductId(pick.id);
+        setProductQuery(formatPickerLabel(pick));
+        setProductMenuOpen(false);
+      }
+    }}
+    placeholder="Search product by name, SKU or category..."
+    autoComplete="off"
+    className="w-full pl-9 pr-9 py-2 rounded-md bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 transition-all"
+  />
+                  {productQuery && <button
+    type="button"
+    onClick={() => {
+      setProductQuery("");
+      setProductMenuOpen(true);
+      productSearchInputRef.current?.focus();
+    }}
+    aria-label="Clear product search"
+    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface transition-colors cursor-pointer"
+  >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        close
                       </span>
-                    </button>
-                  </div>
+                    </button>}
                 </div>
 
                 {productMenuOpen && (
                   <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-xl overflow-hidden">
-                    <div className="px-3.5 py-2 bg-light-surface-container-low/80 border-b border-light-outline-variant/70 flex items-center justify-between gap-2 text-[11px] font-label text-light-on-surface-variant">
-                      <span className="tabular-nums font-medium">
+                    <div className="px-3 py-1.5 border-b border-light-outline-variant/60 bg-light-surface-container-low/70 flex items-center justify-between gap-2 text-[11px] font-label text-light-on-surface-variant">
+                      <span className="tabular-nums">
                         {filteredPickerProducts.length}{" "}
-                        {filteredPickerProducts.length === 1 ? "product" : "products"} found
+                        {filteredPickerProducts.length === 1 ? "product found" : "products"}
                       </span>
-                      <span className="hidden sm:inline">Press Enter to select top result</span>
+                      <span className="hidden sm:inline">↑↓ Navigate · Enter to select</span>
                     </div>
 
-                    {filteredPickerProducts.length === 0 ? (
-                      <div className="px-4 py-8 text-center flex flex-col items-center gap-2">
-                        <span
-                          className="material-symbols-outlined text-[28px] text-light-on-surface-variant"
-                          aria-hidden="true"
-                        >
-                          search_off
-                        </span>
-                        <p className="font-body text-body-sm text-light-on-surface-variant">
-                          No products match &ldquo;{productQuery}&rdquo;
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProductQuery("");
-                            setProductMenuOpen(true);
-                          }}
-                          className="px-3 py-1 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container font-label text-label-sm text-light-primary cursor-pointer"
-                        >
-                          Show all products
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="max-h-72 overflow-y-auto divide-y divide-light-outline-variant/50">
-                        {filteredPickerProducts.map((p) => {
+                    <div className="max-h-72 overflow-y-auto thin-scrollbar p-1.5 space-y-1">
+                      {filteredPickerProducts.length === 0 ? (
+                        <div className="px-4 py-6 text-center space-y-2">
+                          <span
+                            className="material-symbols-outlined text-[24px] text-light-on-surface-variant/70 block mx-auto"
+                            aria-hidden="true"
+                          >
+                            search_off
+                          </span>
+                          <p className="font-body text-body-sm text-light-on-surface-variant">
+                            No matching products found.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProductQuery("");
+                              productSearchInputRef.current?.focus();
+                            }}
+                            className="font-label text-label-sm text-light-primary hover:underline cursor-pointer"
+                          >
+                            Show all products
+                          </button>
+                        </div>
+                      ) : (
+                        filteredPickerProducts.map((p, idx) => {
                           const isSelected = p.id === selectedProductId;
+                          const isHighlighted = idx === activePickerIndex;
                           const stockTone =
                             p.stock <= 0
                               ? "bg-light-error-container text-on-error-container"
@@ -467,28 +476,31 @@ export const BillingView = ({
                             <button
                               key={p.id}
                               type="button"
+                              onMouseEnter={() => setActivePickerIndex(idx)}
                               onClick={() => {
                                 setSelectedProductId(p.id);
-                                setProductQuery(`${p.name} — ₹${p.retail.toFixed(2)}`);
+                                setProductQuery(formatPickerLabel(p));
                                 setProductMenuOpen(false);
                               }}
-                              className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                              className={`w-full px-2.5 py-2 rounded-md text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                                 isSelected
-                                  ? "bg-light-primary/8"
-                                  : "hover:bg-light-surface-container-low"
+                                  ? "bg-light-primary/10 ring-1 ring-light-primary/30"
+                                  : isHighlighted
+                                    ? "bg-light-surface-container-low"
+                                    : "hover:bg-light-surface-container-low/80"
                               }`}
                             >
-                              <div className="flex items-center gap-3 min-w-0">
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                 <ProductThumbnail
                                   src={p.image}
                                   alt={p.name}
                                   category={p.category}
-                                  sizeClass="w-10 h-10"
+                                  sizeClass="w-9 h-9"
                                 />
-                                <div className="min-w-0 space-y-1">
+                                <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5">
                                     <span
-                                      className={`font-label text-label-md font-semibold truncate ${
+                                      className={`font-headline text-[13.5px] font-semibold truncate ${
                                         isSelected ? "text-light-primary" : "text-light-on-surface"
                                       }`}
                                     >
@@ -503,35 +515,33 @@ export const BillingView = ({
                                       </span>
                                     )}
                                   </div>
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                    <span className="font-mono px-1.5 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant/70 text-light-on-surface-variant">
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                    <span className="font-mono px-1.5 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant/60 text-light-on-surface-variant">
                                       {p.sku}
                                     </span>
-                                    <span className="font-label text-light-on-surface-variant">
+                                    <span className="font-body text-light-on-surface-variant">
                                       {p.category}
                                     </span>
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded-full font-label tabular-nums ${stockTone}`}
-                                    >
+                                    <span className={`font-label px-1.5 py-0.5 rounded-full tabular-nums ${stockTone}`}>
                                       {p.stock <= 0 ? "Out of stock" : `Stock: ${p.stock}`}
                                     </span>
                                   </div>
                                 </div>
                               </div>
-
-                              <div className="text-right shrink-0">
-                                <div className="font-headline text-title-md text-light-on-surface tabular-nums">
-                                  ₹{p.retail.toFixed(2)}
-                                </div>
-                                <div className="font-label text-[11px] text-light-primary">
-                                  {isSelected ? "Selected" : "Select"}
-                                </div>
+                              <div className="shrink-0 text-right">
+                                <span
+                                  className={`font-headline text-[13.5px] font-bold tabular-nums ${
+                                    isSelected ? "text-light-primary" : "text-light-on-surface"
+                                  }`}
+                                >
+                                  ₹{formatInr(p.retail)}
+                                </span>
                               </div>
                             </button>
                           );
-                        })}
-                      </div>
-                    )}
+                        })
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -688,38 +698,21 @@ export const BillingView = ({
           <section aria-label="Recent invoices" className="flex flex-col gap-gutter-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
               <h2 className="font-headline text-title-lg text-light-on-surface">Recent Invoices</h2>
-              <div className="relative w-full sm:w-80">
+              <div className="relative w-full sm:w-72">
                 <span
-                  className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                >
+    className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+    aria-hidden="true"
+  >
                   search
                 </span>
                 <input
-                  type="text"
-                  value={invoiceSearch}
-                  onChange={(e) => setInvoiceSearch(e.target.value)}
-                  placeholder="Search customer, phone, or ID..."
-                  aria-label="Search recent invoices"
-                  className="w-full h-9 pl-9 pr-24 rounded-md bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant/80 border border-light-outline-variant hover:border-light-outline text-body-sm focus:outline-none focus:border-light-primary focus:ring-2 focus:ring-light-primary/15 transition-all"
-                />
-                {invoiceSearch && (
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                    <span className="px-1.5 py-0.5 rounded bg-light-surface-container-low font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                      {filteredInvoices.length}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setInvoiceSearch("")}
-                      aria-label="Clear invoice search"
-                      className="w-5 h-5 rounded-full inline-flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container hover:text-light-on-surface cursor-pointer"
-                    >
-                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                        close
-                      </span>
-                    </button>
-                  </div>
-                )}
+    type="search"
+    value={invoiceSearch}
+    onChange={(e) => setInvoiceSearch(e.target.value)}
+    placeholder="Search customer, phone, or ID..."
+    aria-label="Search recent invoices"
+    className="w-full pl-9 pr-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+  />
               </div>
             </div>
 
