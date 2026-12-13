@@ -24,6 +24,7 @@ export const BillingView = ({
   onShowToast,
   customerInputRef,
   brandName,
+  brandIcon = "inventory_2",
   brandLogo = "",
   brandLogoBg = "#A04533",
   gstSettings,
@@ -902,32 +903,40 @@ export const BillingView = ({
     aria-label="Invoice preview"
     className="p-6 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4"
   >
-            <div className="relative flex items-center justify-center min-h-[28px]">
-              <div className="text-center px-16 sm:px-24 flex flex-col items-center">
-                {brandLogo && (
-                  <span
-                    style={
-                      brandLogoBg && brandLogoBg !== "transparent"
-                        ? { backgroundColor: brandLogoBg }
-                        : undefined
-                    }
-                    className={`inline-flex items-center justify-center rounded-md mb-1.5 ${
-                      brandLogoBg === "transparent" ? "" : "px-2.5 py-1"
-                    }`}
-                  >
-                    <img
-                      src={brandLogo}
-                      alt={brandName || "Company logo"}
-                      className="h-10 w-auto max-w-[140px] object-contain"
-                    />
-                  </span>
-                )}
-                {(brandName || !brandLogo) && (
-                  <p className="font-headline text-title-lg text-light-on-surface">
-                    {brandName || "Barkuva"}
-                  </p>
-                )}
-                {gstNumber && <p className="font-mono text-mono-sm text-light-on-surface-variant mt-0.5">
+            <div className="relative flex items-center justify-center min-h-[36px]">
+              <div className="text-center px-14 sm:px-20 flex flex-col items-center">
+                <div className="inline-flex flex-wrap items-center justify-center gap-2">
+                  {brandLogo ? (
+                    <span
+                      style={
+                        brandLogoBg && brandLogoBg !== "transparent"
+                          ? { backgroundColor: brandLogoBg }
+                          : undefined
+                      }
+                      className={`inline-flex items-center justify-center rounded-md shrink-0 ${
+                        brandLogoBg === "transparent" ? "px-0.5 py-0.5" : "px-2.5 py-1"
+                      }`}
+                    >
+                      <img
+                        src={brandLogo}
+                        alt={brandName || "Company logo"}
+                        className="h-8 sm:h-9 w-auto max-w-[140px] object-contain"
+                      />
+                    </span>
+                  ) : (
+                    <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {brandIcon}
+                      </span>
+                    </span>
+                  )}
+                  {(brandName || !brandLogo) && (
+                    <p className="font-headline text-title-md sm:text-title-lg text-light-on-surface">
+                      {brandName || "Barkuva"}
+                    </p>
+                  )}
+                </div>
+                {gstNumber && <p className="font-mono text-mono-sm text-light-on-surface-variant mt-1">
                     GST# {gstNumber}
                   </p>}
               </div>

@@ -98,6 +98,7 @@ function buildInvoiceHtml(invoice, storeName = "Barkuva", gstSettings = { gstNum
   <meta charset="UTF-8" />
   <title>${escapeHtml(invoice.id)}${storeName ? ` — ${escapeHtml(storeName)}` : ""}</title>
   <style>
+    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     @media print {
       body { background: #fff !important; padding: 0 !important; }
       .receipt { box-shadow: none !important; border: none !important; }
@@ -107,8 +108,10 @@ function buildInvoiceHtml(invoice, storeName = "Barkuva", gstSettings = { gstNum
 <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f5f5f5; color: #111; margin: 0; padding: 24px;">
   <div class="receipt" style="max-width: 340px; margin: 0 auto; background: #ffffff; border: 1px solid #ddd; padding: 20px 18px; font-size: 12.5px; line-height: 1.45;">
     <div style="text-align: center; margin-bottom: 12px;">
-      ${brandLogo ? `<div style="margin-bottom: 6px;"><span style="display: inline-block; ${brandLogoBg && brandLogoBg !== "transparent" ? `background-color: ${escapeHtml(brandLogoBg)}; padding: 6px 12px; border-radius: 6px;` : ""}"><img src="${brandLogo}" alt="${escapeHtml(storeName)}" style="max-height: 44px; max-width: 160px; object-fit: contain; display: block;" /></span></div>` : ""}
-      ${storeName ? `<div style="font-size: 16px; font-weight: 700; margin-bottom: 4px;">${escapeHtml(storeName)}</div>` : ""}
+      <div style="display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-bottom: 4px;">
+        ${brandLogo ? `<span style="display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; ${brandLogoBg && brandLogoBg !== "transparent" ? `background-color: ${escapeHtml(brandLogoBg)}; padding: 4px 10px;` : "padding: 2px;"}"><img src="${brandLogo}" alt="${escapeHtml(storeName)}" style="height: 34px; width: auto; max-width: 140px; object-fit: contain; display: block;" /></span>` : ""}
+        ${storeName ? `<span style="font-size: 17px; font-weight: 700; color: #111;">${escapeHtml(storeName)}</span>` : ""}
+      </div>
       ${gstNumber ? `<div style="font-size: 11.5px; color: #333;">GST# ${escapeHtml(gstNumber)}</div>` : ""}
       <div style="font-size: 11.5px; color: #333;">Status: ${escapeHtml(invoice.status)}${invoice.paymentMethod ? ` · ${escapeHtml(invoice.paymentMethod)}` : ""}</div>
     </div>

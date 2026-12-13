@@ -1031,6 +1031,7 @@ export default function App() {
             onShowToast={showToast}
             customerInputRef={customerInputRef}
             brandName={activeShopName}
+            brandIcon={brand?.icon || "inventory_2"}
             brandLogo={brand?.logoImage || ""}
             brandLogoBg={brand?.logoBg || "#A04533"}
             gstSettings={gstSettings}
