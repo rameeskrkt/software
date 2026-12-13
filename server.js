@@ -50,7 +50,7 @@ const ADMIN_PASSWORD_RAW =
   })();
 
 export const DEFAULT_BRAND = {
-  name: "Kevantra",
+  name: "Barkuva",
   icon: "inventory_2",
   logoImage: "",
   tagline: "Product Catalog & Billing"
@@ -421,8 +421,8 @@ function hydrateParsedDb(parsed) {
   const { clean: shops, migrated: shopsMigrated } = sanitizeLoadedShops(parsed?.shops);
   const brand = { ...DEFAULT_BRAND, ...(parsed?.brand || {}) };
   let brandMigrated = false;
-  if (brand.name === "Folio") {
-    brand.name = "Kevantra";
+  if (brand.name === "Folio" || brand.name === "Kevantra") {
+    brand.name = "Barkuva";
     brandMigrated = true;
   }
   const loaded = {
@@ -1174,7 +1174,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
   const nextBrand = req.body?.brand || req.body;
   db.brand = {
     ...db.brand,
-    name: String(nextBrand?.name || "Kevantra").trim() || "Kevantra",
+    name: String(nextBrand?.name || "Barkuva").trim() || "Barkuva",
     icon: nextBrand?.icon || "inventory_2",
     logoImage: nextBrand?.logoImage ?? db.brand.logoImage ?? "",
     tagline: nextBrand?.tagline ?? db.brand.tagline ?? "Product Catalog & Billing"

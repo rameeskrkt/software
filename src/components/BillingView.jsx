@@ -191,10 +191,10 @@ export const BillingView = ({
     onChangeDraftItems([]);
   };
   const handlePrintInvoice = (inv) => {
-    printInvoiceDocument(inv, brandName || "Kevantra", gstSettings);
+    printInvoiceDocument(inv, brandName || "Barkuva", gstSettings);
   };
   const handleDownloadInvoice = (inv) => {
-    downloadInvoiceDocument(inv, brandName || "Kevantra", gstSettings);
+    downloadInvoiceDocument(inv, brandName || "Barkuva", gstSettings);
     onShowToast(`Downloaded ${inv.id}.html`);
   };
   const handleSaveGst = (e) => {
@@ -781,7 +781,7 @@ export const BillingView = ({
             <div className="relative flex items-center justify-center min-h-[28px]">
               <div className="text-center px-24">
                 <p className="font-headline text-title-lg text-light-on-surface">
-                  {brandName || "Kevantra"}
+                  {brandName || "Barkuva"}
                 </p>
                 {gstNumber && <p className="font-mono text-mono-sm text-light-on-surface-variant mt-0.5">
                     GST# {gstNumber}

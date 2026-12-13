@@ -8,7 +8,7 @@ const initialState = {
   adminLoginError: "",
   adminLoginBusy: false,
   shops: [],
-  brandName: "Kevantra",
+  brandName: "Barkuva",
   persistentDb: true,
   connected: false,
   oneTimeReveal: null,

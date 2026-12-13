@@ -44,7 +44,7 @@ export function exportProductsCsv(products) {
     p.status
   ]);
   const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
-  triggerFileDownload("kevantra-product-catalog.csv", csv, "text/csv;charset=utf-8;");
+  triggerFileDownload("barkuva-product-catalog.csv", csv, "text/csv;charset=utf-8;");
 }
 export function exportInvoicesCsv(invoices) {
   const header = ["Invoice ID", "Date", "Due Date", "Customer", "Phone", "Items Count", "Subtotal", "Tax (8%)", "Total", "Status"];
@@ -65,9 +65,9 @@ export function exportInvoicesCsv(invoices) {
     ];
   });
   const csv = [header, ...rows].map((row) => row.map(escapeCsvCell).join(",")).join("\n");
-  triggerFileDownload("kevantra-invoices.csv", csv, "text/csv;charset=utf-8;");
+  triggerFileDownload("barkuva-invoices.csv", csv, "text/csv;charset=utf-8;");
 }
-function buildInvoiceHtml(invoice, storeName = "Kevantra", gstSettings = { gstNumber: "", gstRate: 8 }) {
+function buildInvoiceHtml(invoice, storeName = "Barkuva", gstSettings = { gstNumber: "", gstRate: 8 }) {
   const gstRate = Number.isFinite(Number(gstSettings?.gstRate)) ? Number(gstSettings.gstRate) : 8;
   const gstNumber = (gstSettings?.gstNumber || "").trim();
   const discountPct = Number.isFinite(Number(invoice.discountPct)) ? Number(invoice.discountPct) : 0;
@@ -192,11 +192,11 @@ function buildInvoiceHtml(invoice, storeName = "Kevantra", gstSettings = { gstNu
 </body>
 </html>`;
 }
-export function downloadInvoiceDocument(invoice, storeName = "Kevantra", gstSettings = { gstNumber: "", gstRate: 8 }) {
+export function downloadInvoiceDocument(invoice, storeName = "Barkuva", gstSettings = { gstNumber: "", gstRate: 8 }) {
   const html = buildInvoiceHtml(invoice, storeName, gstSettings);
   triggerFileDownload(`${invoice.id}.html`, html, "text/html;charset=utf-8;");
 }
-export function printInvoiceDocument(invoice, storeName = "Kevantra", gstSettings = { gstNumber: "", gstRate: 8 }) {
+export function printInvoiceDocument(invoice, storeName = "Barkuva", gstSettings = { gstNumber: "", gstRate: 8 }) {
   const html = buildInvoiceHtml(invoice, storeName, gstSettings);
   const iframe = document.createElement("iframe");
   iframe.style.position = "fixed";

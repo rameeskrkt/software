@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Kevantra — Product Catalog & Billing",
-  "short_name": "Kevantra POS",
+  "name": "Barkuva — Product Catalog & Billing",
+  "short_name": "Barkuva POS",
   "description": "Offline-ready product catalog, inventory, pricing, and billing workspace.",
   "start_url": "/",
   "scope": "/",

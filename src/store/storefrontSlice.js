@@ -13,7 +13,7 @@ import {
 } from "../utils/offlineStore";
 
 const DEFAULT_BRAND = {
-  name: "Kevantra",
+  name: "Barkuva",
   icon: "inventory_2",
   logoImage: "",
   tagline: "Product Catalog & Billing"

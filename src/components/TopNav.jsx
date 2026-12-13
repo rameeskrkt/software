@@ -53,12 +53,12 @@ export const TopNav = ({
     hour12: true
   });
   const [modalOpen, setModalOpen] = useState(false);
-  const [nameInput, setNameInput] = useState(brand?.name || "Kevantra");
+  const [nameInput, setNameInput] = useState(brand?.name || "Barkuva");
   const [iconInput, setIconInput] = useState(brand?.icon || "inventory_2");
   const [logoImageInput, setLogoImageInput] = useState(brand?.logoImage || "");
   const openModal = () => {
     if (!showBrandCustomizer) return;
-    setNameInput(brand?.name || "Kevantra");
+    setNameInput(brand?.name || "Barkuva");
     setIconInput(brand?.icon || "inventory_2");
     setLogoImageInput(brand?.logoImage || "");
     setModalOpen(true);
@@ -77,17 +77,17 @@ export const TopNav = ({
   const handleSaveBrand = (e) => {
     e.preventDefault();
     onUpdateBrand({
-      name: nameInput.trim() || "Kevantra",
+      name: nameInput.trim() || "Barkuva",
       icon: iconInput || "inventory_2",
       logoImage: logoImageInput
     });
     setModalOpen(false);
   };
   const handleResetBrand = () => {
-    setNameInput("Kevantra");
+    setNameInput("Barkuva");
     setIconInput("inventory_2");
     setLogoImageInput("");
-    onUpdateBrand({ name: "Kevantra", icon: "inventory_2", logoImage: "" });
+    onUpdateBrand({ name: "Barkuva", icon: "inventory_2", logoImage: "" });
     setModalOpen(false);
   };
   const handleBackupFile = (e) => {
@@ -123,7 +123,7 @@ export const TopNav = ({
                 {brand?.icon || "inventory_2"}
               </span>
             </span>}
-            <span className="font-headline text-title-lg text-light-on-surface">{brand?.name || "Kevantra"}</span>
+            <span className="font-headline text-title-lg text-light-on-surface">{brand?.name || "Barkuva"}</span>
           </button>
 
           <span className="hidden md:block h-5 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
