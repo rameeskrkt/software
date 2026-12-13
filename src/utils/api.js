@@ -59,19 +59,44 @@ export const api = {
       method: "POST"
     }),
 
-  // Shop Auth (HttpOnly cookie session)
+  // Shop Auth (HttpOnly cookie session + Email Approval)
   getShopSession: (timeoutMs = 3500) => request("/api/auth/session", { timeoutMs }),
   loginShop: (shopName, password) =>
     request("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ shopName, password })
     }),
+  requestEmailLogin: (email, shopName = "") =>
+    request("/api/auth/email-request", {
+      method: "POST",
+      body: JSON.stringify({ email, shopName })
+    }),
+  getEmailLoginStatus: (requestId, token) =>
+    request(
+      `/api/auth/email-request/${encodeURIComponent(requestId)}/status?token=${encodeURIComponent(token)}`,
+      { timeoutMs: 8000 }
+    ),
+  completeEmailLogin: (requestId, token) =>
+    request(`/api/auth/email-request/${encodeURIComponent(requestId)}/complete`, {
+      method: "POST",
+      body: JSON.stringify({ token })
+    }),
+  cancelEmailLogin: (requestId, token) =>
+    request(`/api/auth/email-request/${encodeURIComponent(requestId)}/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ token })
+    }),
   logoutShop: () =>
     request("/api/auth/logout", {
       method: "POST"
     }),
 
-  // Admin Shop Management
+  // Admin Shop Management & Login Requests
+  respondLoginRequest: (requestId, action, shopName = "") =>
+    request(`/api/login-requests/${encodeURIComponent(requestId)}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ action, shopName })
+    }),
   getShops: () => request("/api/shops"),
   createShop: (shopName, password = "") =>
     request("/api/shops", {

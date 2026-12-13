@@ -349,6 +349,7 @@ function createDefaultState() {
     gstSettings: structuredClone(DEFAULT_GST),
     uiConfig: structuredClone(DEFAULT_UI_CONFIG),
     shops: [],
+    loginRequests: [],
     activityLog: [
       {
         id: Date.now(),
@@ -402,6 +403,7 @@ function sanitizeLoadedShops(rawShops) {
     return {
       id: s.id,
       shopName: s.shopName,
+      email: s.email || "",
       passwordHash,
       passwordEnc,
       passwordVersion: s.passwordVersion || 1,
@@ -437,6 +439,7 @@ function hydrateParsedDb(parsed) {
     gstSettings: { ...DEFAULT_GST, ...(parsed?.gstSettings || {}) },
     uiConfig: deepMergeUiConfig(parsed?.uiConfig),
     shops,
+    loginRequests: Array.isArray(parsed?.loginRequests) ? parsed.loginRequests : [],
     activityLog: Array.isArray(parsed?.activityLog) ? parsed.activityLog.slice(0, 100) : []
   };
   return { loaded, migrated: shopsMigrated || brandMigrated };
@@ -549,6 +552,7 @@ function toPublicShop(shop, onlineIds = getOnlineShopIds()) {
   return {
     id: shop.id,
     shopName: shop.shopName,
+    email: shop.email || "",
     createdAt: shop.createdAt,
     lastLoginAt: shop.lastLoginAt || null,
     loginCount: shop.loginCount || 0,
@@ -578,11 +582,57 @@ function getHydratedShops({ includePasswords = false } = {}) {
   );
 }
 
+function hashRequestToken(token) {
+  return crypto.createHash("sha256").update(String(token || "")).digest("hex");
+}
+
+function verifyRequestTokenHash(token, expectedHex) {
+  if (!token || !expectedHex) return false;
+  const actualHex = hashRequestToken(token);
+  const a = Buffer.from(actualHex, "hex");
+  const b = Buffer.from(String(expectedHex), "hex");
+  return a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+}
+
+function deriveShopNameFromEmail(email) {
+  const local = String(email || "").split("@")[0] || "Shop";
+  const cleaned = local
+    .replace(/[._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "New Shop";
+  return cleaned
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
+    .join(" ")
+    .slice(0, 40);
+}
+
+function pruneLoginRequests() {
+  const now = Date.now();
+  const list = Array.isArray(db.loginRequests) ? db.loginRequests : [];
+  const updated = list.map((r) => {
+    if (r.status === "pending" && r.expiresAt && now >= Date.parse(r.expiresAt)) {
+      return { ...r, status: "expired", resolvedAt: new Date(now).toISOString() };
+    }
+    return r;
+  });
+  const activePending = updated.filter((r) => r.status === "pending");
+  const resolved = updated.filter((r) => r.status !== "pending").slice(0, 15);
+  db.loginRequests = [...activePending, ...resolved];
+}
+
+function toAdminLoginRequests() {
+  pruneLoginRequests();
+  return (db.loginRequests || []).map(({ requestTokenHash: _omit, ...rest }) => rest);
+}
+
 function getAdminStatePayload() {
-  const { shops: _omit, ...rest } = db;
+  const { shops: _omit, loginRequests: _omitReqs, ...rest } = db;
   return {
     ...rest,
     shops: getHydratedShops({ includePasswords: true }),
+    loginRequests: toAdminLoginRequests(),
     persistentDb: Boolean(pgPool),
     clientsCount: sseClients.size
   };
@@ -828,6 +878,140 @@ app.get("/api/auth/session", (req, res) => {
   });
 });
 
+app.post("/api/auth/email-request", (req, res) => {
+  const rawEmail = String(req.body?.email || "").trim().toLowerCase();
+  const requestedShopName = String(req.body?.shopName || "").trim();
+  if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)) {
+    return res.status(400).json({ error: "Please enter a valid email address." });
+  }
+
+  pruneLoginRequests();
+  const existingShop = (db.shops || []).find(
+    (s) => String(s.email || "").trim().toLowerCase() === rawEmail
+  );
+
+  const id = `req_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+  const requestToken = crypto.randomBytes(24).toString("hex");
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  const shopName =
+    requestedShopName || existingShop?.shopName || deriveShopNameFromEmail(rawEmail);
+
+  const entry = {
+    id,
+    email: rawEmail,
+    shopName,
+    status: "pending",
+    requestTokenHash: hashRequestToken(requestToken),
+    createdAt,
+    expiresAt,
+    resolvedAt: null,
+    ip: getClientIp(req),
+    shopId: existingShop?.id || null,
+    existingShop: Boolean(existingShop)
+  };
+
+  db.loginRequests = [entry, ...(db.loginRequests || [])];
+  commitAndBroadcast("auth", `Email login request from ${rawEmail}`);
+
+  res.status(201).json({
+    ok: true,
+    requestId: id,
+    requestToken,
+    email: rawEmail,
+    shopName,
+    expiresAt
+  });
+});
+
+app.get("/api/auth/email-request/:id/status", (req, res) => {
+  const reqId = decodeURIComponent(req.params.id);
+  const token = String(req.query?.token || "");
+  pruneLoginRequests();
+  const entry = (db.loginRequests || []).find((r) => r.id === reqId);
+  if (!entry || !verifyRequestTokenHash(token, entry.requestTokenHash)) {
+    return res.status(404).json({ error: "Login request not found." });
+  }
+  res.json({
+    ok: true,
+    status: entry.status,
+    email: entry.email,
+    shopName: entry.shopName,
+    expiresAt: entry.expiresAt
+  });
+});
+
+app.post("/api/auth/email-request/:id/complete", (req, res) => {
+  const reqId = decodeURIComponent(req.params.id);
+  const token = String(req.body?.token || "");
+  pruneLoginRequests();
+  const idx = (db.loginRequests || []).findIndex((r) => r.id === reqId);
+  const entry = idx >= 0 ? db.loginRequests[idx] : null;
+  if (!entry || !verifyRequestTokenHash(token, entry.requestTokenHash)) {
+    return res.status(404).json({ error: "Login request not found." });
+  }
+  if (entry.status !== "approved") {
+    return res.status(403).json({ error: "Login request is not approved yet." });
+  }
+
+  let shopIdx = (db.shops || []).findIndex((s) => s.id === entry.shopId);
+  if (shopIdx === -1) {
+    shopIdx = (db.shops || []).findIndex(
+      (s) => String(s.email || "").trim().toLowerCase() === entry.email
+    );
+  }
+  if (shopIdx === -1) {
+    return res.status(403).json({ error: "Shop access is no longer available." });
+  }
+
+  const target = db.shops[shopIdx];
+  db.shops[shopIdx] = {
+    ...target,
+    email: target.email || entry.email,
+    failedLoginCount: 0,
+    lastLoginAt: new Date().toISOString(),
+    loginCount: (target.loginCount || 0) + 1
+  };
+  db.loginRequests[idx] = {
+    ...entry,
+    status: "consumed",
+    resolvedAt: entry.resolvedAt || new Date().toISOString()
+  };
+
+  const sessionToken = signSessionToken({
+    role: "shop",
+    shopId: target.id,
+    pv: target.passwordVersion || 1
+  });
+  setSessionCookie(res, req, SHOP_COOKIE_NAME, sessionToken);
+  commitAndBroadcast("auth", `Email login completed: ${entry.email} (${target.shopName})`);
+
+  res.json({
+    ok: true,
+    user: toPublicShop(db.shops[shopIdx]),
+    state: getShopStatePayload(target.id)
+  });
+});
+
+app.post("/api/auth/email-request/:id/cancel", (req, res) => {
+  const reqId = decodeURIComponent(req.params.id);
+  const token = String(req.body?.token || "");
+  const idx = (db.loginRequests || []).findIndex((r) => r.id === reqId);
+  const entry = idx >= 0 ? db.loginRequests[idx] : null;
+  if (!entry || !verifyRequestTokenHash(token, entry.requestTokenHash)) {
+    return res.status(404).json({ error: "Login request not found." });
+  }
+  if (entry.status === "pending") {
+    db.loginRequests[idx] = {
+      ...entry,
+      status: "cancelled",
+      resolvedAt: new Date().toISOString()
+    };
+    commitAndBroadcast("auth", `Email login request cancelled by ${entry.email}`);
+  }
+  res.json({ ok: true });
+});
+
 app.post("/api/auth/login", (req, res) => {
   const shopName = String(req.body?.shopName || "").trim();
   const password = String(req.body?.password || "").trim();
@@ -971,6 +1155,103 @@ app.get("/api/events", (req, res) => {
     if (meta?.role === "shop") {
       broadcastAdminPresence();
     }
+  });
+});
+
+app.post("/api/login-requests/:id/respond", requireAdmin, (req, res) => {
+  const reqId = decodeURIComponent(req.params.id);
+  const action = String(req.body?.action || "").trim().toLowerCase();
+  const overrideShopName = String(req.body?.shopName || "").trim();
+  if (action !== "approve" && action !== "decline") {
+    return res.status(400).json({ error: "Action must be 'approve' or 'decline'." });
+  }
+
+  pruneLoginRequests();
+  const idx = (db.loginRequests || []).findIndex((r) => r.id === reqId);
+  if (idx === -1) {
+    return res.status(404).json({ error: "Login request not found." });
+  }
+  const entry = db.loginRequests[idx];
+  if (entry.status !== "pending") {
+    return res.status(409).json({ error: `Request is already ${entry.status}.` });
+  }
+
+  const nowIso = new Date().toISOString();
+  if (action === "decline") {
+    db.loginRequests[idx] = {
+      ...entry,
+      status: "declined",
+      resolvedAt: nowIso
+    };
+    commitAndBroadcast("backend-website", `Declined login request for ${entry.email}`);
+    return res.json({
+      ok: true,
+      loginRequests: toAdminLoginRequests()
+    });
+  }
+
+  let shopIdx = (db.shops || []).findIndex((s) => s.id === entry.shopId);
+  if (shopIdx === -1) {
+    shopIdx = (db.shops || []).findIndex(
+      (s) => String(s.email || "").trim().toLowerCase() === entry.email
+    );
+  }
+
+  let targetShop;
+  if (shopIdx >= 0) {
+    const existing = db.shops[shopIdx];
+    const nextShopName = overrideShopName || existing.shopName;
+    targetShop = {
+      ...existing,
+      email: existing.email || entry.email,
+      shopName: nextShopName
+    };
+    db.shops[shopIdx] = targetShop;
+  } else {
+    let candidateName = overrideShopName || entry.shopName || deriveShopNameFromEmail(entry.email);
+    const nameTaken = (db.shops || []).some(
+      (s) => s.shopName.trim().toLowerCase() === candidateName.toLowerCase()
+    );
+    if (nameTaken) {
+      candidateName = `${candidateName} (${entry.email.split("@")[0].slice(0, 6)})`;
+    }
+    const plainPassword = generateStrongPassword(16);
+    targetShop = {
+      id: `shop_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+      shopName: candidateName,
+      email: entry.email,
+      passwordHash: hashPassword(plainPassword),
+      passwordEnc: encryptSecret(plainPassword),
+      passwordVersion: 1,
+      createdAt: nowIso,
+      lastLoginAt: null,
+      loginCount: 0,
+      failedLoginCount: 0,
+      uiMessage: "",
+      blocked: false,
+      paymentBlockAt: null,
+      blockedReason: ""
+    };
+    db.shops = [targetShop, ...(db.shops || [])];
+  }
+
+  db.loginRequests[idx] = {
+    ...entry,
+    status: "approved",
+    shopId: targetShop.id,
+    shopName: targetShop.shopName,
+    resolvedAt: nowIso
+  };
+  commitAndBroadcast(
+    "backend-website",
+    `Allowed login request for ${entry.email} (${targetShop.shopName})`
+  );
+
+  res.json({
+    ok: true,
+    shop: toAdminShop(targetShop),
+    shops: getHydratedShops({ includePasswords: true }),
+    loginRequests: toAdminLoginRequests()
   });
 });
 

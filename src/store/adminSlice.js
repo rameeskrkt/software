@@ -8,6 +8,7 @@ const initialState = {
   adminLoginError: "",
   adminLoginBusy: false,
   shops: [],
+  loginRequests: [],
   brandName: "Barkuva",
   persistentDb: true,
   connected: false,
@@ -91,6 +92,18 @@ export const broadcastShopMessageThunk = createAsyncThunk(
   }
 );
 
+export const respondLoginRequestThunk = createAsyncThunk(
+  "admin/respondLoginRequest",
+  async ({ requestId, action, shopName = "" }, { rejectWithValue }) => {
+    try {
+      const res = await api.respondLoginRequest(requestId, action, shopName);
+      return { res, action };
+    } catch (err) {
+      return rejectWithValue(err.message || "Failed to respond to login request");
+    }
+  }
+);
+
 export const deleteShopThunk = createAsyncThunk(
   "admin/deleteShop",
   async ({ shopId, shopName }, { rejectWithValue }) => {
@@ -129,6 +142,9 @@ const adminSlice = createSlice({
       if (Array.isArray(serverState.shops)) {
         state.shops = serverState.shops;
       }
+      if (Array.isArray(serverState.loginRequests)) {
+        state.loginRequests = serverState.loginRequests;
+      }
     }
   },
   extraReducers: (builder) => {
@@ -158,6 +174,7 @@ const adminSlice = createSlice({
       .addCase(adminLogoutThunk.fulfilled, (state) => {
         state.authenticated = false;
         state.shops = [];
+        state.loginRequests = [];
         state.oneTimeReveal = null;
       })
       .addCase(fetchAdminState.fulfilled, (state, action) => {
@@ -165,6 +182,7 @@ const adminSlice = createSlice({
         if (data?.brand?.name) state.brandName = data.brand.name;
         if (typeof data?.persistentDb === "boolean") state.persistentDb = data.persistentDb;
         if (Array.isArray(data?.shops)) state.shops = data.shops;
+        if (Array.isArray(data?.loginRequests)) state.loginRequests = data.loginRequests;
       })
       .addCase(fetchAdminState.rejected, (state, action) => {
         if (action.payload?.status === 401) {
@@ -203,6 +221,18 @@ const adminSlice = createSlice({
         state.toast = uiMessage ? "Message pushed to all shops" : "Cleared message for all shops";
       })
       .addCase(broadcastShopMessageThunk.rejected, (state, action) => {
+        state.toast = `Error: ${action.payload}`;
+      })
+      .addCase(respondLoginRequestThunk.fulfilled, (state, action) => {
+        const { res, action: decision } = action.payload;
+        if (Array.isArray(res?.shops)) state.shops = res.shops;
+        if (Array.isArray(res?.loginRequests)) state.loginRequests = res.loginRequests;
+        state.toast =
+          decision === "approve"
+            ? `Allowed login for ${res?.shop?.email || res?.shop?.shopName || "user"}`
+            : "Declined login request";
+      })
+      .addCase(respondLoginRequestThunk.rejected, (state, action) => {
         state.toast = `Error: ${action.payload}`;
       })
       .addCase(deleteShopThunk.fulfilled, (state, action) => {

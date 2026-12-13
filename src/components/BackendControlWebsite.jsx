@@ -12,6 +12,7 @@ import {
   deleteShopThunk,
   dismissOneTimeReveal,
   fetchAdminState,
+  respondLoginRequestThunk,
   setAdminConnected,
   setAdminToast
 } from "../store/adminSlice";
@@ -74,6 +75,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
     adminLoginError,
     adminLoginBusy,
     shops,
+    loginRequests,
     brandName,
     persistentDb,
     connected,
@@ -94,6 +96,8 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
   const [scheduleDrafts, setScheduleDrafts] = useState({});
   const [broadcastInput, setBroadcastInput] = useState("");
   const [filter, setFilter] = useState("all");
+  const [requestShopNames, setRequestShopNames] = useState({});
+  const [respondingId, setRespondingId] = useState(null);
 
   const toastTimerRef = useRef(null);
 
@@ -163,6 +167,11 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
       return changed ? next : prev;
     });
   }, [shops]);
+
+  const pendingRequests = useMemo(
+    () => (loginRequests || []).filter((r) => r.status === "pending"),
+    [loginRequests]
+  );
 
   const stats = useMemo(() => {
     const total = shops.length;
@@ -499,6 +508,149 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
           </div>
         )}
 
+        {/* Incoming Email Login Requests (Live Approval Queue) */}
+        <section
+          aria-label="Email login requests"
+          className={`rounded-md border p-5 space-y-3 shadow-sm transition-colors ${
+            pendingRequests.length > 0
+              ? "bg-light-surface-container-lowest border-light-primary ring-1 ring-light-primary/20"
+              : "bg-light-surface-container-lowest border-light-outline-variant"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                className={`material-symbols-outlined text-[20px] ${
+                  pendingRequests.length > 0 ? "text-light-primary" : "text-light-on-surface-variant"
+                }`}
+                aria-hidden="true"
+              >
+                mark_email_unread
+              </span>
+              <h2 className="font-headline text-title-md text-light-on-surface">
+                Email Login Requests
+              </h2>
+            </div>
+
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
+                pendingRequests.length > 0
+                  ? "bg-light-primary text-light-on-primary"
+                  : "bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant"
+              }`}
+            >
+              {pendingRequests.length > 0 && (
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
+              )}
+              <span>
+                {pendingRequests.length > 0
+                  ? `${pendingRequests.length} Pending Approval`
+                  : "No Pending Requests"}
+              </span>
+            </span>
+          </div>
+
+          {pendingRequests.length === 0 ? (
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              When a user tries to sign in with their email on the login screen, an approval request showing their email will appear here automatically.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {pendingRequests.map((reqItem) => {
+                const shopDraft =
+                  requestShopNames[reqItem.id] !== undefined
+                    ? requestShopNames[reqItem.id]
+                    : reqItem.shopName || "";
+                const busy = respondingId === reqItem.id;
+                return (
+                  <div
+                    key={reqItem.id}
+                    className="p-4 rounded bg-light-surface-container-low border border-light-outline-variant flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 font-headline text-title-md text-light-on-surface">
+                          <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                            mail
+                          </span>
+                          <span>{reqItem.email}</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                          Allow login?
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">
+                          {reqItem.existingShop ? "Existing Shop" : "New Shop"}
+                        </span>
+                      </div>
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        Requested at {formatDateTime(reqItem.createdAt)} · Shop Name:{" "}
+                        <strong className="text-light-on-surface">{reqItem.shopName}</strong>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <input
+                        type="text"
+                        value={shopDraft}
+                        onChange={(e) =>
+                          setRequestShopNames((prev) => ({
+                            ...prev,
+                            [reqItem.id]: e.target.value
+                          }))
+                        }
+                        placeholder="Shop name"
+                        aria-label={`Shop name for ${reqItem.email}`}
+                        className="w-44 px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setRespondingId(reqItem.id);
+                          await dispatch(
+                            respondLoginRequestThunk({
+                              requestId: reqItem.id,
+                              action: "approve",
+                              shopName: shopDraft.trim()
+                            })
+                          );
+                          setRespondingId(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-success hover:bg-success/90 text-on-success font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          check_circle
+                        </span>
+                        <span>Allow</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          setRespondingId(reqItem.id);
+                          await dispatch(
+                            respondLoginRequestThunk({
+                              requestId: reqItem.id,
+                              action: "decline"
+                            })
+                          );
+                          setRespondingId(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-error-container/40 text-light-on-surface hover:text-light-error font-label text-label-md transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          close
+                        </span>
+                        <span>Decline</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         {/* Generate Shop & Strong Password Card */}
         <form
           onSubmit={handleCreateShop}
@@ -737,6 +889,14 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                           <h3 className="font-headline text-title-md text-light-on-surface truncate">
                             {shop.shopName}
                           </h3>
+                          {shop.email && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface-variant">
+                              <span className="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">
+                                mail
+                              </span>
+                              <span>{shop.email}</span>
+                            </span>
+                          )}
                           <span
                             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm ${
                               shop.online

@@ -15,13 +15,13 @@ import {
   bulkPriceAdjustThunk,
   checkShopSession,
   clearToast,
+  completeEmailLoginThunk,
   deleteInvoiceThunk,
   deleteProductThunk,
   fetchStorefrontState,
   generateInvoiceThunk,
   importBackupThunk,
   isShopBlockedEffective,
-  loginShopThunk,
   logoutShopThunk,
   receiveSseStateThunk,
   saveDraftThunk,
@@ -39,7 +39,7 @@ import {
   updateInvoiceThunk,
   updatePriceThunk
 } from "./store/storefrontSlice";
-import { subscribeToStateEvents } from "./utils/api";
+import { api, subscribeToStateEvents } from "./utils/api";
 import { triggerFileDownload } from "./utils/export";
 import { usePwaInstall } from "./utils/pwaInstall";
 import { applyUiTheme } from "./utils/theme";
@@ -171,9 +171,10 @@ export default function App() {
   } = useSelector((s) => s.storefront);
 
   // Local UI/form state (kept outside Redux)
+  const [loginEmail, setLoginEmail] = useState("");
   const [loginShopName, setLoginShopName] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [pendingLoginReq, setPendingLoginReq] = useState(null); // { requestId, requestToken, email, shopName }
   const [localFormError, setLocalFormError] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
@@ -289,20 +290,95 @@ export default function App() {
     if (link) link.setAttribute("href", "/favicon.svg");
   }, [brand.tagline, activeShopName]);
 
+  // Poll backend for approval when waiting on an email login request
+  useEffect(() => {
+    if (!pendingLoginReq?.requestId || !pendingLoginReq?.requestToken || currentUser) return;
+    let active = true;
+    let completing = false;
+
+    const checkStatus = async () => {
+      if (!active || completing) return;
+      try {
+        const res = await api.getEmailLoginStatus(
+          pendingLoginReq.requestId,
+          pendingLoginReq.requestToken
+        );
+        if (!active) return;
+        if (res?.status === "approved") {
+          completing = true;
+          const result = await dispatch(
+            completeEmailLoginThunk({
+              requestId: pendingLoginReq.requestId,
+              token: pendingLoginReq.requestToken
+            })
+          );
+          if (completeEmailLoginThunk.fulfilled.match(result)) {
+            setPendingLoginReq(null);
+            setLoginEmail("");
+            setLoginShopName("");
+          } else {
+            completing = false;
+            setPendingLoginReq(null);
+            setLocalFormError(result.payload || "Could not complete sign in.");
+          }
+        } else if (res?.status === "declined") {
+          setPendingLoginReq(null);
+          setLocalFormError("Your login request was declined by the administrator.");
+        } else if (res?.status === "expired" || res?.status === "cancelled") {
+          setPendingLoginReq(null);
+          setLocalFormError("Login request expired. Please send a new request.");
+        }
+      } catch (err) {
+        if (!active) return;
+        if (err?.status === 404) {
+          setPendingLoginReq(null);
+          setLocalFormError("Login request expired or was not found. Please try again.");
+        }
+      }
+    };
+
+    checkStatus();
+    const timer = window.setInterval(checkStatus, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [pendingLoginReq, currentUser, dispatch]);
+
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
+    const email = loginEmail.trim().toLowerCase();
     const shopName = loginShopName.trim();
-    const password = loginPassword.trim();
-    if (!shopName || !password) {
-      setLocalFormError("Please enter both your shop name and password.");
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setLocalFormError("Please enter a valid email address.");
       return;
     }
     setLocalFormError("");
-    setShowPassword(false);
-    const res = await dispatch(loginShopThunk({ shopName, password }));
-    if (loginShopThunk.fulfilled.match(res)) {
-      setLoginShopName("");
-      setLoginPassword("");
+    setRequestBusy(true);
+    try {
+      const res = await api.requestEmailLogin(email, shopName);
+      setPendingLoginReq({
+        requestId: res.requestId,
+        requestToken: res.requestToken,
+        email: res.email,
+        shopName: res.shopName
+      });
+    } catch (err) {
+      setLocalFormError(err.message || "Could not send login request.");
+    } finally {
+      setRequestBusy(false);
+    }
+  };
+
+  const handleCancelLoginRequest = async () => {
+    const current = pendingLoginReq;
+    setPendingLoginReq(null);
+    setLocalFormError("");
+    if (current?.requestId && current?.requestToken) {
+      try {
+        await api.cancelEmailLogin(current.requestId, current.requestToken);
+      } catch {
+      }
     }
   };
 
@@ -420,7 +496,7 @@ export default function App() {
                 Your counter, inventory, and daily sales in one calm workspace.
               </h2>
               <p className="font-body text-body-sm text-light-inverse-on-surface text-pretty max-w-prose">
-                Sign in with your assigned store credentials to open today’s register or sync your Windows desktop terminal.
+                Sign in with your email address — once the administrator allows your request, your workspace opens automatically.
               </p>
             </div>
           </div>
@@ -441,78 +517,112 @@ export default function App() {
                     Barkuva — Shop Login
                   </h1>
                   <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-                    Enter the Shop Name &amp; Password provided to you
+                    {pendingLoginReq
+                      ? "Waiting for administrator approval"
+                      : "Sign in using your existing email address"}
                   </p>
                 </div>
               </header>
 
-              {/* Login Form */}
-              <form onSubmit={handleLoginSubmit} className="flex flex-col gap-gutter-lg">
-                <label className="flex flex-col gap-gutter-xs w-full">
-                  <span className="font-label text-label-md text-light-on-surface">Shop Name</span>
-                  <input
-                    type="text"
-                    required
-                    autoComplete="username"
-                    value={loginShopName}
-                    onChange={(e) => setLoginShopName(e.target.value)}
-                    placeholder="Enter your shop name"
-                    className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
-                  />
-                </label>
-
-                <div className="flex flex-col gap-gutter-xs w-full">
-                  <label htmlFor="shop-password-input" className="font-label text-label-md text-light-on-surface">
-                    Password
-                  </label>
-                  <div className="relative flex items-center">
-                    <input
-                      id="shop-password-input"
-                      type={showPassword ? "text" : "password"}
-                      required
-                      autoComplete="current-password"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="Enter access password"
-                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest pl-gutter-md pr-12 py-3 font-mono text-mono-md text-light-on-surface placeholder:font-body placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                      aria-pressed={showPassword}
-                      className="absolute right-2 inline-flex items-center justify-center w-9 h-9 rounded text-light-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-light-surface-container hover:text-light-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        {showPassword ? "visibility_off" : "visibility"}
+              {pendingLoginReq ? (
+                <div className="rounded-md border border-light-primary/30 bg-light-surface-container-low p-gutter-lg flex flex-col gap-gutter-md">
+                  <div className="flex items-center gap-gutter-sm">
+                    <span className="w-9 h-9 rounded-full bg-light-primary/15 text-light-primary flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[20px] animate-pulse" aria-hidden="true">
+                        mark_email_read
                       </span>
-                    </button>
-                  </div>
-                </div>
-
-                {displayError && (
-                  <div
-                    role="alert"
-                    className="rounded border border-light-error/30 bg-light-error-container px-gutter-md py-3 flex items-center gap-gutter-sm text-on-error-container font-body text-body-sm"
-                  >
-                    <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
-                      error_outline
                     </span>
-                    <span>{displayError}</span>
+                    <div className="min-w-0">
+                      <div className="font-headline text-title-md text-light-on-surface">
+                        Approval Request Sent
+                      </div>
+                      <div className="font-body text-body-sm text-light-on-surface-variant">
+                        Asking backend admin to allow your sign in
+                      </div>
+                    </div>
                   </div>
-                )}
 
-                <button
-                  type="submit"
-                  disabled={loginBusy}
-                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <span>{loginBusy ? "Signing In..." : "Sign In"}</span>
-                </button>
-              </form>
+                  <div className="p-3 rounded bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">
+                        mail
+                      </span>
+                      <span className="font-mono text-mono-md text-light-on-surface truncate">
+                        {pendingLoginReq.email}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-warning animate-pulse" aria-hidden="true" />
+                      <span>Pending</span>
+                    </span>
+                  </div>
+
+                  <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed">
+                    Once the administrator clicks <strong>Allow</strong> for{" "}
+                    <strong className="text-light-on-surface">{pendingLoginReq.email}</strong> in the backend panel, you will be signed in automatically.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={handleCancelLoginRequest}
+                    className="w-full py-2.5 px-4 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
+                  >
+                    Cancel &amp; Use Another Email
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleLoginSubmit} className="flex flex-col gap-gutter-lg">
+                  <label className="flex flex-col gap-gutter-xs w-full">
+                    <span className="font-label text-label-md text-light-on-surface">Email Address</span>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="Enter your email address"
+                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-gutter-xs w-full">
+                    <span className="font-label text-label-md text-light-on-surface">
+                      Shop Name <span className="text-light-on-surface-variant font-normal">(optional)</span>
+                    </span>
+                    <input
+                      type="text"
+                      autoComplete="organization"
+                      value={loginShopName}
+                      onChange={(e) => setLoginShopName(e.target.value)}
+                      placeholder="Enter your shop name (optional)"
+                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
+                    />
+                  </label>
+
+                  {displayError && (
+                    <div
+                      role="alert"
+                      className="rounded border border-light-error/30 bg-light-error-container px-gutter-md py-3 flex items-center gap-gutter-sm text-on-error-container font-body text-body-sm"
+                    >
+                      <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+                        error_outline
+                      </span>
+                      <span>{displayError}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={requestBusy || loginBusy}
+                    className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      send
+                    </span>
+                    <span>{requestBusy ? "Sending Request..." : "Request Login"}</span>
+                  </button>
+                </form>
+              )}
             </div>
 
             {/* Desktop App & Attribution Footer */}

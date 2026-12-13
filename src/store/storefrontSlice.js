@@ -341,6 +341,31 @@ export const checkShopSession = createAsyncThunk(
   }
 );
 
+export const completeEmailLoginThunk = createAsyncThunk(
+  "storefront/completeEmailLogin",
+  async ({ requestId, token }, { dispatch, rejectWithValue }) => {
+    try {
+      const res = await api.completeEmailLogin(requestId, token);
+      const effectiveNow = await advanceHighWaterClock(res?.state?.serverTime || 0);
+      if (res?.user?.id && res?.state) {
+        await saveShopSnapshot(res.user.id, {
+          user: res.user,
+          ...res.state,
+          serverTime: res.state.serverTime || effectiveNow
+        });
+        const pending = await countPendingMutations(res.user.id);
+        dispatch(setSyncState({ pendingSyncCount: pending, isOnline: true, offlineMode: false }));
+        if (pending > 0) {
+          dispatch(syncOfflineQueueThunk({ silent: false }));
+        }
+      }
+      return { ...res, effectiveNow };
+    } catch (err) {
+      return rejectWithValue(err.message || "Could not complete email login.");
+    }
+  }
+);
+
 export const loginShopThunk = createAsyncThunk(
   "storefront/loginShop",
   async ({ shopName, password }, { dispatch, getState, rejectWithValue }) => {
@@ -872,6 +897,22 @@ const storefrontSlice = createSlice({
       })
       .addCase(checkShopSession.rejected, (state) => {
         state.authChecked = true;
+      })
+      .addCase(completeEmailLoginThunk.pending, (state) => {
+        state.loginBusy = true;
+        state.loginError = "";
+      })
+      .addCase(completeEmailLoginThunk.fulfilled, (state, action) => {
+        state.loginBusy = false;
+        state.isOnline = true;
+        state.offlineMode = false;
+        if (action.payload?.effectiveNow) state.effectiveNow = action.payload.effectiveNow;
+        if (action.payload?.state) applyServerPayload(state, action.payload.state);
+        if (action.payload?.user) state.currentUser = action.payload.user;
+      })
+      .addCase(completeEmailLoginThunk.rejected, (state, action) => {
+        state.loginBusy = false;
+        state.loginError = action.payload || "Could not complete email login.";
       })
       .addCase(loginShopThunk.pending, (state) => {
         state.loginBusy = true;
