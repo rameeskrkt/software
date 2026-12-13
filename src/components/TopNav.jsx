@@ -132,11 +132,15 @@ export const TopNav = ({
     title="Click to customize logo and brand name"
     className="flex items-center gap-2 px-1.5 py-1 -ml-0.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer min-w-0"
   >
-            {brand?.logoImage ? <img
-    src={brand.logoImage}
-    alt={brand.name || "Company logo"}
-    className="h-9 sm:h-10 w-auto max-w-[140px] object-contain shrink-0"
-  /> : <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+            {brand?.logoImage ? (
+              <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-[#F2E5E3] shrink-0">
+                <img
+                  src={brand.logoImage}
+                  alt={brand.name || "Company logo"}
+                  className="h-8 sm:h-9 w-auto max-w-[140px] object-contain"
+                />
+              </span>
+            ) : <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 {brand?.icon || "inventory_2"}
               </span>
@@ -350,7 +354,7 @@ export const TopNav = ({
   />
                 </label>
                 {logoImageInput && <div className="flex items-center gap-3">
-                    <div className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-white flex items-center justify-center">
+                    <div className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-[#F2E5E3] flex items-center justify-center">
                       <img
                         src={logoImageInput}
                         alt="Company emblem preview"
