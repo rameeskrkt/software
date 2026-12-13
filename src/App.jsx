@@ -389,109 +389,176 @@ export default function App() {
   if (!currentUser) {
     const displayError = localFormError || loginError;
     return (
-      <div className="min-h-screen bg-light-surface text-light-on-surface flex items-center justify-center p-6">
-        <div className="w-full max-w-md rounded-md bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-7 space-y-6">
-          <div className="flex items-center gap-3">
+      <main className="min-h-screen w-full bg-light-surface text-light-on-surface flex items-center justify-center p-gutter-md sm:p-gutter-xl">
+        <section
+          aria-label="Barkuva Shop Login"
+          className="w-full max-w-5xl rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden grid grid-cols-1 lg:grid-cols-12 shadow-sm"
+        >
+          {/* Left Visual Theme Panel */}
+          <div className="relative lg:col-span-6 min-h-72 lg:min-h-[620px] bg-light-surface-container overflow-hidden flex flex-col justify-end">
             <img
-              src={barkuvaEmblem}
-              alt="Barkuva emblem"
-              className="w-12 h-12 rounded-md object-contain bg-white border border-light-outline-variant p-0.5 shrink-0"
+              src="https://lh3.googleusercontent.com/aida/ALJJyrBYiDicS7jvVMQaMVMujPUWPZEeANJR8B9cxmG-0MmFSAMq0m6RSZe8Vbxy2r8EJgu-o-EVLiZPusMiTZUgKKddDVzmMyTrYoTEBmfE9Zc8xv4gwlk0l_OGZwl24eZjfdGRuJoT5nVztzOO0wXVTSB3NsN-J2dMgKowa9oKZWnEWl6zaUGibjFpG6UCE0lLHULzyW8Ne0BVJz5HZmAv1nk8KAL8BhXg5zV768fKcI97YLKTx6NO-WFQdCWsWg"
+              alt="Warm sunlit boutique shop counter with terracotta accents and modern point-of-sale display"
+              className="absolute inset-0 w-full h-full object-cover"
             />
-            <div>
-              <h1 className="font-headline text-title-lg text-light-on-surface">
-                Barkuva — Shop Login
-              </h1>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Enter the Shop Name &amp; Password provided to you
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 bg-gradient-to-t from-light-on-surface/85 via-light-on-surface/25 to-transparent"
+            />
+
+            <div className="relative z-10 p-gutter-xl flex flex-col gap-gutter-sm">
+              <div className="inline-flex items-center gap-gutter-xs self-start px-3 py-1 rounded-full bg-light-surface-container-lowest/90 border border-light-outline-variant">
+                <span className="material-symbols-outlined text-light-primary text-[16px]" aria-hidden="true">
+                  storefront
+                </span>
+                <span className="font-label text-label-sm text-light-on-surface">
+                  Barkuva Shop Portal
+                </span>
+              </div>
+              <h2 className="font-headline text-headline-md text-light-on-primary text-balance">
+                Your counter, inventory, and daily sales in one calm workspace.
+              </h2>
+              <p className="font-body text-body-sm text-light-inverse-on-surface text-pretty max-w-prose">
+                Sign in with your assigned store credentials to open today’s register or sync your Windows desktop terminal.
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
-            <label className="flex flex-col gap-1.5">
-              <span className="font-label text-label-md text-light-on-surface">Shop Name</span>
-              <input
-                type="text"
-                required
-                value={loginShopName}
-                onChange={(e) => setLoginShopName(e.target.value)}
-                placeholder="Enter your shop name"
-                className="w-full px-3 py-2.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="font-label text-label-md text-light-on-surface">Password</span>
-              <div className="relative">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  autoComplete="current-password"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="Enter access password"
-                  className="w-full px-3 py-2.5 pr-10 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-mono text-mono-md focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+          {/* Right Login Form Panel */}
+          <div className="lg:col-span-6 p-gutter-lg sm:p-gutter-xl lg:p-section flex flex-col justify-between gap-gutter-xl bg-light-surface-container-lowest">
+            <div className="flex flex-col gap-gutter-xl">
+              {/* Brand & Screen Title */}
+              <header className="flex items-start gap-gutter-md">
+                <img
+                  src={barkuvaEmblem}
+                  alt="Barkuva emblem"
+                  className="w-14 h-14 shrink-0 rounded-md bg-white border border-light-outline-variant p-0.5 object-contain"
                 />
+
+                <div className="flex flex-col gap-gutter-xs">
+                  <h1 className="font-headline text-headline-lg text-light-on-surface text-balance">
+                    Barkuva — Shop Login
+                  </h1>
+                  <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+                    Enter the Shop Name &amp; Password provided to you
+                  </p>
+                </div>
+              </header>
+
+              {/* Login Form */}
+              <form onSubmit={handleLoginSubmit} className="flex flex-col gap-gutter-lg">
+                <label className="flex flex-col gap-gutter-xs w-full">
+                  <span className="font-label text-label-md text-light-on-surface">Shop Name</span>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={loginShopName}
+                    onChange={(e) => setLoginShopName(e.target.value)}
+                    placeholder="Enter your shop name"
+                    className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
+                  />
+                </label>
+
+                <div className="flex flex-col gap-gutter-xs w-full">
+                  <label htmlFor="shop-password-input" className="font-label text-label-md text-light-on-surface">
+                    Password
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="shop-password-input"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      autoComplete="current-password"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Enter access password"
+                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest pl-gutter-md pr-12 py-3 font-mono text-mono-md text-light-on-surface placeholder:font-body placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      aria-pressed={showPassword}
+                      className="absolute right-2 inline-flex items-center justify-center w-9 h-9 rounded text-light-on-surface-variant transition-colors duration-state-change ease-state-change hover:bg-light-surface-container hover:text-light-on-surface cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {showPassword ? "visibility_off" : "visibility"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {displayError && (
+                  <div
+                    role="alert"
+                    className="rounded border border-light-error/30 bg-light-error-container px-gutter-md py-3 flex items-center gap-gutter-sm text-on-error-container font-body text-body-sm"
+                  >
+                    <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+                      error_outline
+                    </span>
+                    <span>{displayError}</span>
+                  </div>
+                )}
+
                 <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant hover:text-light-on-surface cursor-pointer flex items-center"
+                  type="submit"
+                  disabled={loginBusy}
+                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <span className="material-symbols-outlined text-[18px]">
-                    {showPassword ? "visibility_off" : "visibility"}
-                  </span>
+                  <span>{loginBusy ? "Signing In..." : "Sign In"}</span>
                 </button>
-              </div>
-            </label>
-
-            {displayError && (
-              <div className="p-3 rounded bg-light-error-container text-on-error-container text-body-sm">
-                {displayError}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loginBusy}
-              className="w-full py-2.5 px-4 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {loginBusy ? "Signing In..." : "Sign In"}
-            </button>
-          </form>
-
-          {!pwa.installed && (
-            <div className="pt-3 border-t border-light-outline-variant/60 flex items-center justify-between gap-3">
-              <span className="font-body text-body-sm text-light-on-surface-variant">
-                Windows Desktop App (.exe)
-              </span>
-              <button
-                type="button"
-                onClick={() => pwa.openModal()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer shrink-0"
-              >
-                <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
-                  download
-                </span>
-                <span>Download .exe</span>
-              </button>
+              </form>
             </div>
-          )}
 
-          <div className="pt-3 border-t border-light-outline-variant/60 text-center font-label text-label-sm text-light-on-surface-variant">
-            Powered by <span className="font-semibold text-light-on-surface">Barkuva</span>
+            {/* Desktop App & Attribution Footer */}
+            <div className="flex flex-col gap-gutter-lg">
+              {!pwa.installed && (
+                <div className="pt-gutter-lg border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-body text-body-md text-light-on-surface">
+                      Windows Desktop App (.exe)
+                    </span>
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Dedicated POS &amp; receipt terminal
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => pwa.openModal()}
+                    className="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-md transition-colors duration-state-change ease-state-change hover:bg-light-surface-container cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      download
+                    </span>
+                    <span>Download .exe</span>
+                  </button>
+                </div>
+              )}
+
+              <footer className="pt-gutter-md border-t border-light-outline-variant flex items-center justify-between gap-gutter-md">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Powered by <strong className="text-light-on-surface font-semibold">Barkuva</strong>
+                </span>
+                <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                  POS v2.0
+                </span>
+              </footer>
+            </div>
           </div>
-        </div>
+        </section>
+
         <PwaInstallHelpModal
           open={pwa.showHelpModal}
           onClose={pwa.closeHelpModal}
           canPrompt={pwa.canPrompt}
           onPromptInstall={pwa.triggerInstall}
         />
-      </div>
+      </main>
     );
   }
 
