@@ -1,3 +1,5 @@
+import barkuvaEmblem from "../assets/barkuva-emblem.jpg";
+
 export const AboutView = ({ shopName = "" }) => {
   const companyName = "Barkuva";
 
@@ -29,12 +31,12 @@ export const AboutView = ({ shopName = "" }) => {
         className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch"
       >
         <article className="lg:col-span-7 p-6 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4">
-          <div className="flex items-center gap-3.5 pb-4 border-b border-light-outline-variant">
-            <span className="w-12 h-12 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-                inventory_2
-              </span>
-            </span>
+          <div className="flex items-center gap-4 pb-4 border-b border-light-outline-variant">
+            <img
+              src={barkuvaEmblem}
+              alt="Barkuva company emblem"
+              className="w-20 h-20 rounded-md object-contain bg-white border border-light-outline-variant p-1 shrink-0"
+            />
             <div className="min-w-0">
               <span className="font-label text-label-sm text-light-primary uppercase tracking-wider">
                 Company Name

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import barkuvaEmblem from "./assets/barkuva-emblem.jpg";
 import paymentQrImg from "./assets/payment-qr.png";
 import { AboutView } from "./components/AboutView";
 import { BillingView } from "./components/BillingView";
@@ -391,11 +392,11 @@ export default function App() {
       <div className="min-h-screen bg-light-surface text-light-on-surface flex items-center justify-center p-6">
         <div className="w-full max-w-md rounded-md bg-light-surface-container-lowest border border-light-outline-variant shadow-sm p-7 space-y-6">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded bg-light-primary text-light-on-primary flex items-center justify-center">
-              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
-                storefront
-              </span>
-            </span>
+            <img
+              src={barkuvaEmblem}
+              alt="Barkuva emblem"
+              className="w-12 h-12 rounded-md object-contain bg-white border border-light-outline-variant p-0.5 shrink-0"
+            />
             <div>
               <h1 className="font-headline text-title-lg text-light-on-surface">
                 {loginShopName.trim() || brand?.name || "Barkuva"} — Shop Login
