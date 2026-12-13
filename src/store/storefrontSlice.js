@@ -16,6 +16,7 @@ const DEFAULT_BRAND = {
   name: "Barkuva",
   icon: "inventory_2",
   logoImage: "",
+  logoBg: "#A04533",
   tagline: "Product Catalog & Billing",
   customized: false
 };

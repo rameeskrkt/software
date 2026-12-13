@@ -9,6 +9,12 @@ const ICON_OPTIONS = [
   "bolt",
   "star"
 ];
+const LOGO_BG_OPTIONS = [
+  { value: "#F2E5E3", label: "Warm Blush" },
+  { value: "#A04533", label: "Terracotta" },
+  { value: "#000000", label: "Black" },
+  { value: "transparent", label: "No BG" }
+];
 function optimizeTransparentLogo(file, maxDim = 512) {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -78,11 +84,13 @@ export const TopNav = ({
   const [nameInput, setNameInput] = useState(brand?.name ?? "");
   const [iconInput, setIconInput] = useState(brand?.icon || "inventory_2");
   const [logoImageInput, setLogoImageInput] = useState(brand?.logoImage || "");
+  const [logoBgInput, setLogoBgInput] = useState(brand?.logoBg || "#A04533");
   const openModal = () => {
     if (!showBrandCustomizer) return;
     setNameInput(brand?.name ?? "");
     setIconInput(brand?.icon || "inventory_2");
     setLogoImageInput(brand?.logoImage || "");
+    setLogoBgInput(brand?.logoBg || "#A04533");
     setModalOpen(true);
   };
   const handleImageUpload = async (e) => {
@@ -100,6 +108,7 @@ export const TopNav = ({
       name: nameInput.trim(),
       icon: iconInput || "inventory_2",
       logoImage: logoImageInput,
+      logoBg: logoBgInput || "#A04533",
       customized: true
     });
     setModalOpen(false);
@@ -109,7 +118,14 @@ export const TopNav = ({
     setNameInput(defaultName);
     setIconInput("inventory_2");
     setLogoImageInput("");
-    onUpdateBrand({ name: defaultName, icon: "inventory_2", logoImage: "", customized: false });
+    setLogoBgInput("#A04533");
+    onUpdateBrand({
+      name: defaultName,
+      icon: "inventory_2",
+      logoImage: "",
+      logoBg: "#A04533",
+      customized: false
+    });
     setModalOpen(false);
   };
   return <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
@@ -134,7 +150,16 @@ export const TopNav = ({
     className="flex items-center gap-2 px-1.5 py-1 -ml-0.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer min-w-0"
   >
             {brand?.logoImage ? (
-              <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-md bg-[#A04533] shrink-0">
+              <span
+                style={
+                  brand?.logoBg && brand.logoBg !== "transparent"
+                    ? { backgroundColor: brand.logoBg }
+                    : undefined
+                }
+                className={`inline-flex items-center justify-center rounded-md shrink-0 ${
+                  brand?.logoBg === "transparent" ? "px-0.5 py-0.5" : "px-2.5 py-1"
+                }`}
+              >
                 <img
                   src={brand.logoImage}
                   alt={brand.name || "Company logo"}
@@ -355,7 +380,16 @@ export const TopNav = ({
   />
                 </label>
                 {logoImageInput && <div className="flex items-center gap-3">
-                    <div className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-[#A04533] flex items-center justify-center">
+                    <div
+                      style={
+                        logoBgInput && logoBgInput !== "transparent"
+                          ? { backgroundColor: logoBgInput }
+                          : undefined
+                      }
+                      className={`px-2.5 py-1.5 rounded border border-light-outline-variant flex items-center justify-center ${
+                        logoBgInput === "transparent" ? "bg-white" : ""
+                      }`}
+                    >
                       <img
                         src={logoImageInput}
                         alt="Company emblem preview"
@@ -370,6 +404,40 @@ export const TopNav = ({
                       Remove
                     </button>
                   </div>}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="font-label text-label-sm text-light-on-surface-variant">
+                  Emblem Background:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {LOGO_BG_OPTIONS.map((opt) => {
+                    const active = logoBgInput === opt.value;
+                    const isNone = opt.value === "transparent";
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setLogoBgInput(opt.value)}
+                        title={opt.label}
+                        aria-label={`Select emblem background: ${opt.label}`}
+                        aria-pressed={active}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11.5px] font-label transition-all cursor-pointer ${
+                          active
+                            ? "border-light-primary ring-2 ring-light-primary/25 text-light-on-surface font-semibold bg-light-surface-container-low"
+                            : "border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low"
+                        }`}
+                      >
+                        <span
+                          style={!isNone ? { backgroundColor: opt.value } : undefined}
+                          className={`w-3.5 h-3.5 rounded-full border border-black/15 shrink-0 ${
+                            isNone ? "bg-white relative overflow-hidden" : ""
+                          }`}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <p className="font-body text-[11.5px] text-light-on-surface-variant">
                 Upload a transparent PNG company emblem so it sits seamlessly across the header, browser tab &amp; bills.

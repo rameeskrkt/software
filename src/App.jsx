@@ -1032,6 +1032,7 @@ export default function App() {
             customerInputRef={customerInputRef}
             brandName={activeShopName}
             brandLogo={brand?.logoImage || ""}
+            brandLogoBg={brand?.logoBg || "#A04533"}
             gstSettings={gstSettings}
             onUpdateGstSettings={(nextGst) => dispatch(updateGstThunk(nextGst))}
           />

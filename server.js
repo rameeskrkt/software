@@ -56,6 +56,7 @@ export const DEFAULT_BRAND = {
   name: "Barkuva",
   icon: "inventory_2",
   logoImage: "",
+  logoBg: "#A04533",
   tagline: "Product Catalog & Billing",
   customized: false
 };
@@ -2003,6 +2004,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
           : existingBrand.name ?? db.shops[idx].shopName ?? "Barkuva",
       icon: nextBrand?.icon || "inventory_2",
       logoImage: nextBrand?.logoImage ?? existingBrand.logoImage ?? "",
+      logoBg: nextBrand?.logoBg ?? existingBrand.logoBg ?? "#A04533",
       tagline: nextBrand?.tagline ?? existingBrand.tagline ?? "Product Catalog & Billing",
       customized: nextBrand?.customized !== undefined ? Boolean(nextBrand.customized) : true
     };
@@ -2022,6 +2024,7 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
         : db.brand.name ?? "Barkuva",
     icon: nextBrand?.icon || "inventory_2",
     logoImage: nextBrand?.logoImage ?? db.brand.logoImage ?? "",
+    logoBg: nextBrand?.logoBg ?? db.brand.logoBg ?? "#A04533",
     tagline: nextBrand?.tagline ?? db.brand.tagline ?? "Product Catalog & Billing",
     customized: nextBrand?.customized !== undefined ? Boolean(nextBrand.customized) : true
   };

@@ -25,6 +25,7 @@ export const BillingView = ({
   customerInputRef,
   brandName,
   brandLogo = "",
+  brandLogoBg = "#A04533",
   gstSettings,
   onUpdateGstSettings
 }) => {
@@ -213,10 +214,10 @@ export const BillingView = ({
   };
   const effectiveReceiptBrand = brandName || (brandLogo ? "" : "Barkuva");
   const handlePrintInvoice = (inv) => {
-    printInvoiceDocument(inv, effectiveReceiptBrand, gstSettings, brandLogo);
+    printInvoiceDocument(inv, effectiveReceiptBrand, gstSettings, brandLogo, brandLogoBg);
   };
   const handleDownloadInvoice = (inv) => {
-    downloadInvoiceDocument(inv, effectiveReceiptBrand, gstSettings, brandLogo);
+    downloadInvoiceDocument(inv, effectiveReceiptBrand, gstSettings, brandLogo, brandLogoBg);
     onShowToast(`Downloaded ${inv.id}.html`);
   };
   const handleSaveGst = (e) => {
@@ -904,11 +905,22 @@ export const BillingView = ({
             <div className="relative flex items-center justify-center min-h-[28px]">
               <div className="text-center px-16 sm:px-24 flex flex-col items-center">
                 {brandLogo && (
-                  <img
-                    src={brandLogo}
-                    alt={brandName || "Company logo"}
-                    className="h-10 w-auto max-w-[140px] object-contain mb-1.5"
-                  />
+                  <span
+                    style={
+                      brandLogoBg && brandLogoBg !== "transparent"
+                        ? { backgroundColor: brandLogoBg }
+                        : undefined
+                    }
+                    className={`inline-flex items-center justify-center rounded-md mb-1.5 ${
+                      brandLogoBg === "transparent" ? "" : "px-2.5 py-1"
+                    }`}
+                  >
+                    <img
+                      src={brandLogo}
+                      alt={brandName || "Company logo"}
+                      className="h-10 w-auto max-w-[140px] object-contain"
+                    />
+                  </span>
                 )}
                 {(brandName || !brandLogo) && (
                   <p className="font-headline text-title-lg text-light-on-surface">
