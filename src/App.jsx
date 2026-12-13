@@ -176,6 +176,7 @@ export default function App() {
     (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim()
   );
   const [authConfigLoaded, setAuthConfigLoaded] = useState(false);
+  const [authConfigError, setAuthConfigError] = useState(false);
   const [gisReady, setGisReady] = useState(false);
   const [requestBusy, setRequestBusy] = useState(false);
   const [pendingLoginReq, setPendingLoginReq] = useState(null); // { requestId, requestToken, email, shopName }
@@ -301,26 +302,28 @@ export default function App() {
     if (link) link.setAttribute("href", "/favicon.svg");
   }, [brand.tagline, activeShopName]);
 
-  // Load Google OAuth Client ID from backend config when on login screen
-  useEffect(() => {
-    if (currentUser) return;
-    let active = true;
+  const loadAuthConfig = useCallback(() => {
+    setAuthConfigError(false);
+    setAuthConfigLoaded(false);
     api
       .getAuthConfig()
       .then((cfg) => {
-        if (!active) return;
         if (cfg?.googleClientId) {
           setGoogleClientId(String(cfg.googleClientId).trim());
         }
+        setAuthConfigLoaded(true);
       })
-      .catch(() => {})
-      .finally(() => {
-        if (active) setAuthConfigLoaded(true);
+      .catch(() => {
+        setAuthConfigError(true);
+        setAuthConfigLoaded(true);
       });
-    return () => {
-      active = false;
-    };
-  }, [currentUser]);
+  }, []);
+
+  // Load Google OAuth Client ID from backend config when on login screen
+  useEffect(() => {
+    if (currentUser) return;
+    loadAuthConfig();
+  }, [currentUser, loadAuthConfig]);
 
   // Load Google Identity Services script once googleClientId is known
   useEffect(() => {
@@ -329,22 +332,40 @@ export default function App() {
       setGisReady(true);
       return;
     }
+
+    let timer = null;
+    const syncReady = () => {
+      if (window.google?.accounts?.id) {
+        setGisReady(true);
+        if (timer) window.clearInterval(timer);
+      }
+    };
+
     const existing = document.getElementById("google-gsi-client");
     if (existing) {
-      const onLoad = () => setGisReady(true);
-      existing.addEventListener("load", onLoad);
-      return () => existing.removeEventListener("load", onLoad);
+      existing.addEventListener("load", syncReady);
+      timer = window.setInterval(syncReady, 250);
+      return () => {
+        existing.removeEventListener("load", syncReady);
+        if (timer) window.clearInterval(timer);
+      };
     }
+
     const script = document.createElement("script");
     script.id = "google-gsi-client";
     script.src = "https://accounts.google.com/gsi/client";
     script.async = true;
     script.defer = true;
-    script.onload = () => setGisReady(true);
+    script.onload = syncReady;
     script.onerror = () => {
       setLocalFormError("Could not load Google Sign-In. Check your internet connection.");
     };
     document.head.appendChild(script);
+    timer = window.setInterval(syncReady, 250);
+
+    return () => {
+      if (timer) window.clearInterval(timer);
+    };
   }, [currentUser, googleClientId]);
 
   const handleGoogleCredential = useCallback(async (response) => {
@@ -375,27 +396,31 @@ export default function App() {
     }
   }, []);
 
-  // Initialize & render the official Google Sign-In button
+  // Initialize & render the official Google Sign-In button once authChecked & DOM are ready
   useEffect(() => {
-    if (currentUser || pendingLoginReq || !googleClientId || !gisReady) return;
+    if (!authChecked || currentUser || pendingLoginReq || !googleClientId || !gisReady) return;
     const container = googleBtnContainerRef.current;
     const gsi = window.google?.accounts?.id;
     if (!container || !gsi) return;
 
-    gsi.initialize({
-      client_id: googleClientId,
-      callback: handleGoogleCredential
-    });
-    container.innerHTML = "";
-    const width = Math.min(400, Math.max(240, container.offsetWidth || 360));
-    gsi.renderButton(container, {
-      theme: "outline",
-      size: "large",
-      text: "continue_with",
-      shape: "rectangular",
-      width
-    });
-  }, [currentUser, pendingLoginReq, googleClientId, gisReady, handleGoogleCredential]);
+    try {
+      gsi.initialize({
+        client_id: googleClientId,
+        callback: handleGoogleCredential
+      });
+      container.innerHTML = "";
+      const width = Math.min(400, Math.max(220, container.offsetWidth || 320));
+      gsi.renderButton(container, {
+        theme: "outline",
+        size: "large",
+        text: "continue_with",
+        shape: "rectangular",
+        width
+      });
+    } catch {
+      setLocalFormError("Could not initialize Google Sign-In on this browser.");
+    }
+  }, [authChecked, currentUser, pendingLoginReq, googleClientId, gisReady, handleGoogleCredential]);
 
   // Poll backend for approval when waiting on a Google login request
   useEffect(() => {
@@ -677,7 +702,39 @@ export default function App() {
                       2. Verify with Google Account
                     </span>
 
-                    {!googleClientId && authConfigLoaded ? (
+                    {typeof window !== "undefined" &&
+                    window.location.protocol === "http:" &&
+                    !["localhost", "127.0.0.1"].includes(window.location.hostname) ? (
+                      <div className="p-3.5 rounded border border-warning/40 bg-warning-container text-on-warning-container font-body text-body-sm space-y-1">
+                        <div className="font-label text-label-md">HTTPS Required for Google Sign-In</div>
+                        <p>
+                          On tablets or phones, please open{" "}
+                          <a
+                            href="https://software-p8s6.onrender.com"
+                            className="font-mono underline font-semibold"
+                          >
+                            https://software-p8s6.onrender.com
+                          </a>{" "}
+                          to use Google Sign-In.
+                        </p>
+                      </div>
+                    ) : !googleClientId && !authConfigLoaded ? (
+                      <div className="w-full py-2.5 px-4 rounded border border-light-outline-variant bg-light-surface-container-low text-center font-body text-body-sm text-light-on-surface-variant flex items-center justify-center gap-2">
+                        <span className="w-4 h-4 border-2 border-light-primary border-t-transparent rounded-full animate-spin shrink-0" />
+                        <span>Connecting to server...</span>
+                      </div>
+                    ) : !googleClientId && authConfigError ? (
+                      <div className="p-3.5 rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm text-light-on-surface flex items-center justify-between gap-3">
+                        <span>Server is waking up or unreachable.</span>
+                        <button
+                          type="button"
+                          onClick={loadAuthConfig}
+                          className="px-3 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer shrink-0"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : !googleClientId && authConfigLoaded ? (
                       <div className="p-3.5 rounded border border-warning/40 bg-warning-container text-on-warning-container font-body text-body-sm space-y-1">
                         <div className="font-label text-label-md">Google Sign-In Setup Required</div>
                         <p>

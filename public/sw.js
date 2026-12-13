@@ -1,4 +1,4 @@
-const CACHE_NAME = "folio-storefront-v3";
+const CACHE_NAME = "barkuva-storefront-v4";
 const SHELL_URLS = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
 
 async function discoverAppAssets() {

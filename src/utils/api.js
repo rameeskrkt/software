@@ -60,7 +60,7 @@ export const api = {
     }),
 
   // Shop Auth (HttpOnly cookie session + Google OAuth Approval)
-  getAuthConfig: () => request("/api/auth/config", { timeoutMs: 5000 }),
+  getAuthConfig: () => request("/api/auth/config", { timeoutMs: 20000 }),
   getShopSession: (timeoutMs = 3500) => request("/api/auth/session", { timeoutMs }),
   loginShop: (shopName, password) =>
     request("/api/auth/login", {
