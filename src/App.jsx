@@ -21,7 +21,6 @@ import {
   deleteProductThunk,
   fetchStorefrontState,
   generateInvoiceThunk,
-  importBackupThunk,
   isShopBlockedEffective,
   logoutShopThunk,
   receiveSseStateThunk,
@@ -41,7 +40,6 @@ import {
   updatePriceThunk
 } from "./store/storefrontSlice";
 import { api, subscribeToStateEvents } from "./utils/api";
-import { triggerFileDownload } from "./utils/export";
 import { usePwaInstall } from "./utils/pwaInstall";
 import { applyUiTheme } from "./utils/theme";
 
@@ -297,13 +295,16 @@ export default function App() {
     applyUiTheme(uiConfig?.theme);
   }, [uiConfig]);
 
-  const activeShopName = currentUser?.shopName || brand.name || "Barkuva";
+  const activeShopName =
+    brand?.customized || (brand?.name && brand.name !== "Barkuva")
+      ? brand.name || "Barkuva"
+      : currentUser?.shopName || brand.name || "Barkuva";
 
   useEffect(() => {
     document.title = `${activeShopName} — ${brand.tagline || "Product Catalog & Billing"}`;
     const link = document.getElementById("app-favicon");
-    if (link) link.setAttribute("href", "/favicon.svg");
-  }, [brand.tagline, activeShopName]);
+    if (link) link.setAttribute("href", brand?.logoImage || "/favicon.svg");
+  }, [brand.tagline, brand?.logoImage, activeShopName]);
 
   const loadAuthConfig = useCallback(() => {
     setAuthConfigError(false);
@@ -534,23 +535,6 @@ export default function App() {
     }
     return `FOL-NEW-${String(maxNum + 1).padStart(3, "0")}`;
   })();
-
-  const handleExportBackup = () => {
-    const payload = {
-      version: 2,
-      exportedAt: new Date().toISOString(),
-      products,
-      invoices,
-      brand,
-      gstSettings
-    };
-    triggerFileDownload(
-      "store-backup.json",
-      JSON.stringify(payload, null, 2),
-      "application/json;charset=utf-8;"
-    );
-    showToast("Downloaded store-backup.json");
-  };
 
   const handlePrimaryAction = () => {
     if (activeTab === "billing") {
@@ -956,8 +940,6 @@ export default function App() {
         activeTab={activeTab}
         brand={{ ...brand, name: activeShopName }}
         onUpdateBrand={(nextBrand) => dispatch(updateBrandThunk(nextBrand))}
-        onExportBackup={handleExportBackup}
-        onImportBackup={(data) => dispatch(importBackupThunk(data))}
         onPrimaryAction={handlePrimaryAction}
         showPrimaryAction={activeTab !== "about"}
         showBrandCustomizer={true}
@@ -1047,6 +1029,7 @@ export default function App() {
             onShowToast={showToast}
             customerInputRef={customerInputRef}
             brandName={activeShopName}
+            brandLogo={brand?.logoImage || ""}
             gstSettings={gstSettings}
             onUpdateGstSettings={(nextGst) => dispatch(updateGstThunk(nextGst))}
           />

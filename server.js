@@ -56,7 +56,8 @@ export const DEFAULT_BRAND = {
   name: "Barkuva",
   icon: "inventory_2",
   logoImage: "",
-  tagline: "Product Catalog & Billing"
+  tagline: "Product Catalog & Billing",
+  customized: false
 };
 
 export const DEFAULT_GST = {
@@ -1965,7 +1966,8 @@ app.put("/api/brand", requireWriteAccess, (req, res) => {
     name: String(nextBrand?.name || "Barkuva").trim() || "Barkuva",
     icon: nextBrand?.icon || "inventory_2",
     logoImage: nextBrand?.logoImage ?? db.brand.logoImage ?? "",
-    tagline: nextBrand?.tagline ?? db.brand.tagline ?? "Product Catalog & Billing"
+    tagline: nextBrand?.tagline ?? db.brand.tagline ?? "Product Catalog & Billing",
+    customized: nextBrand?.customized !== undefined ? Boolean(nextBrand.customized) : true
   };
   commitAndBroadcast(req.auth.role, `Updated brand to "${db.brand.name}"`);
   res.json({ ok: true, brand: db.brand });

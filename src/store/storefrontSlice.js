@@ -16,7 +16,8 @@ const DEFAULT_BRAND = {
   name: "Barkuva",
   icon: "inventory_2",
   logoImage: "",
-  tagline: "Product Catalog & Billing"
+  tagline: "Product Catalog & Billing",
+  customized: false
 };
 
 const DEFAULT_GST = {

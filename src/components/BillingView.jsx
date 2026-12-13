@@ -24,6 +24,7 @@ export const BillingView = ({
   onShowToast,
   customerInputRef,
   brandName,
+  brandLogo = "",
   gstSettings,
   onUpdateGstSettings
 }) => {
@@ -211,10 +212,10 @@ export const BillingView = ({
     onChangeDraftItems([]);
   };
   const handlePrintInvoice = (inv) => {
-    printInvoiceDocument(inv, brandName || "Barkuva", gstSettings);
+    printInvoiceDocument(inv, brandName || "Barkuva", gstSettings, brandLogo);
   };
   const handleDownloadInvoice = (inv) => {
-    downloadInvoiceDocument(inv, brandName || "Barkuva", gstSettings);
+    downloadInvoiceDocument(inv, brandName || "Barkuva", gstSettings, brandLogo);
     onShowToast(`Downloaded ${inv.id}.html`);
   };
   const handleSaveGst = (e) => {
@@ -900,7 +901,14 @@ export const BillingView = ({
     className="p-6 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4"
   >
             <div className="relative flex items-center justify-center min-h-[28px]">
-              <div className="text-center px-16 sm:px-24">
+              <div className="text-center px-16 sm:px-24 flex flex-col items-center">
+                {brandLogo && (
+                  <img
+                    src={brandLogo}
+                    alt={brandName || "Company logo"}
+                    className="h-10 w-auto max-w-[140px] object-contain mb-1.5"
+                  />
+                )}
                 <p className="font-headline text-title-lg text-light-on-surface">
                   {brandName || "Barkuva"}
                 </p>

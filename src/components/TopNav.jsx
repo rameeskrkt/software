@@ -9,12 +9,42 @@ const ICON_OPTIONS = [
   "bolt",
   "star"
 ];
+function optimizeTransparentLogo(file, maxDim = 512) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const raw = typeof reader.result === "string" ? reader.result : "";
+      if (!raw) return resolve("");
+      if (file.type === "image/svg+xml" || raw.length < 250 * 1024) {
+        return resolve(raw);
+      }
+      const img = new Image();
+      img.onerror = () => resolve(raw);
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || maxDim) * scale));
+        const height = Math.max(1, Math.round((img.height || maxDim) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return resolve(raw);
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const pngUrl = canvas.toDataURL("image/png");
+        resolve(pngUrl.length < raw.length ? pngUrl : raw);
+      };
+      img.src = raw;
+    };
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
+  });
+}
+
 export const TopNav = ({
   activeTab,
   brand,
   onUpdateBrand,
-  onExportBackup,
-  onImportBackup,
   onPrimaryAction,
   showPrimaryAction = true,
   showBrandCustomizer = true,
@@ -55,23 +85,22 @@ export const TopNav = ({
     setLogoImageInput(brand?.logoImage || "");
     setModalOpen(true);
   };
-  const handleImageUpload = (e) => {
+  const handleImageUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setLogoImageInput(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    const optimized = await optimizeTransparentLogo(file);
+    if (optimized) {
+      setLogoImageInput(optimized);
+    }
   };
   const handleSaveBrand = (e) => {
     e.preventDefault();
     onUpdateBrand({
       name: nameInput.trim() || "Barkuva",
       icon: iconInput || "inventory_2",
-      logoImage: logoImageInput
+      logoImage: logoImageInput,
+      customized: true
     });
     setModalOpen(false);
   };
@@ -79,23 +108,8 @@ export const TopNav = ({
     setNameInput("Barkuva");
     setIconInput("inventory_2");
     setLogoImageInput("");
-    onUpdateBrand({ name: "Barkuva", icon: "inventory_2", logoImage: "" });
+    onUpdateBrand({ name: "Barkuva", icon: "inventory_2", logoImage: "", customized: false });
     setModalOpen(false);
-  };
-  const handleBackupFile = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result || "{}"));
-        onImportBackup?.(parsed);
-        setModalOpen(false);
-      } catch {
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
   };
   return <header className="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant">
       <div className="w-full px-3 sm:px-5 h-16 flex items-center justify-between gap-2 sm:gap-4">
@@ -120,8 +134,8 @@ export const TopNav = ({
   >
             {brand?.logoImage ? <img
     src={brand.logoImage}
-    alt={brand.name || "Brand logo"}
-    className="w-8 h-8 rounded object-cover border border-light-outline-variant bg-light-surface-container-low shrink-0"
+    alt={brand.name || "Company logo"}
+    className="h-9 sm:h-10 w-auto max-w-[140px] object-contain shrink-0"
   /> : <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 {brand?.icon || "inventory_2"}
@@ -331,47 +345,26 @@ export const TopNav = ({
     className="hidden"
   />
                 </label>
-                {logoImageInput && <>
-                    <img
-    src={logoImageInput}
-    alt="Preview"
-    className="w-8 h-8 rounded object-cover border border-light-outline-variant"
-  />
+                {logoImageInput && <div className="flex items-center gap-3">
+                    <div className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-white flex items-center justify-center">
+                      <img
+                        src={logoImageInput}
+                        alt="Company emblem preview"
+                        className="h-10 w-auto max-w-[150px] object-contain"
+                      />
+                    </div>
                     <button
-    type="button"
-    onClick={() => setLogoImageInput("")}
-    className="text-body-sm text-light-error hover:underline cursor-pointer"
-  >
+                      type="button"
+                      onClick={() => setLogoImageInput("")}
+                      className="text-body-sm text-light-error hover:underline cursor-pointer"
+                    >
                       Remove
                     </button>
-                  </>}
+                  </div>}
               </div>
-            </div>
-
-            <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant">
-              <span className="font-label text-label-md text-light-on-surface">
-                Data Backup &amp; Restore
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-    type="button"
-    onClick={onExportBackup}
-    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md cursor-pointer"
-  >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">download</span>
-                  <span>Export Backup</span>
-                </button>
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md cursor-pointer">
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">upload</span>
-                  <span>Restore Backup</span>
-                  <input
-    type="file"
-    accept="application/json,.json"
-    onChange={handleBackupFile}
-    className="hidden"
-  />
-                </label>
-              </div>
+              <p className="font-body text-[11.5px] text-light-on-surface-variant">
+                Upload a transparent PNG company emblem so it sits seamlessly across the header, browser tab &amp; bills.
+              </p>
             </div>
 
             <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant">
