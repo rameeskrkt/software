@@ -51,9 +51,9 @@ export const BillingView = ({
   const productSearchInputRef = useRef(null);
   const [qtyInput, setQtyInput] = useState("2");
   useEffect(() => {
-    if (products.length > 0 && !products.some((p) => p.id === selectedProductId)) {
-      setSelectedProductId(products[0].id);
-      setProductQuery(formatPickerLabel(products[0]));
+    if (selectedProductId && !products.some((p) => p.id === selectedProductId)) {
+      setSelectedProductId("");
+      setProductQuery("");
     }
   }, [products, selectedProductId]);
   useEffect(() => {
@@ -139,7 +139,12 @@ export const BillingView = ({
   );
   const handleAddLine = () => {
     const product = products.find((p) => p.id === selectedProductId);
-    if (!product) return;
+    if (!product) {
+      setProductMenuOpen(true);
+      productSearchInputRef.current?.focus();
+      onShowToast?.("Select a product from the list first");
+      return;
+    }
     const qty = Math.max(1, parseInt(qtyInput, 10) || 1);
     const isSameProduct = (item) =>
       item.productId ? item.productId === product.id : item.sku === product.sku && item.name === product.name;
@@ -156,6 +161,9 @@ export const BillingView = ({
         { productId: product.id, sku: product.sku, name: product.name, price: product.retail, qty }
       ]);
     }
+    setSelectedProductId("");
+    setProductQuery("");
+    setProductMenuOpen(false);
   };
   const handleUpdateDraftQty = (idx, delta) => {
     const next = draftItems.map((item, i) => i === idx ? { ...item, qty: item.qty + delta } : item).filter((item) => item.qty > 0);
@@ -387,6 +395,7 @@ export const BillingView = ({
     onFocus={() => setProductMenuOpen(true)}
     onChange={(e) => {
       setProductQuery(e.target.value);
+      setSelectedProductId("");
       setProductMenuOpen(true);
     }}
     onKeyDown={(e) => {
@@ -417,6 +426,7 @@ export const BillingView = ({
     type="button"
     onClick={() => {
       setProductQuery("");
+      setSelectedProductId("");
       setProductMenuOpen(true);
       productSearchInputRef.current?.focus();
     }}
