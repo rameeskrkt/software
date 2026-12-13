@@ -305,8 +305,8 @@ export default function App() {
     const titlePrefix = activeShopName || currentUser?.shopName || "Barkuva";
     document.title = `${titlePrefix} — ${brand.tagline || "Product Catalog & Billing"}`;
     const link = document.getElementById("app-favicon");
-    if (link) link.setAttribute("href", brand?.logoImage || "/favicon.svg");
-  }, [brand.tagline, brand?.logoImage, activeShopName, currentUser?.shopName]);
+    if (link) link.setAttribute("href", "/favicon.svg");
+  }, [brand.tagline, activeShopName, currentUser?.shopName]);
 
   const loadAuthConfig = useCallback(() => {
     setAuthConfigError(false);
