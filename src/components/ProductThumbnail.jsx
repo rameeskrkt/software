@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 const CATEGORY_ICONS = {
   Ceramics: "coffee",
   Textiles: "texture",
@@ -12,6 +12,9 @@ export const ProductThumbnail = ({
   sizeClass = "w-11 h-11"
 }) => {
   const [hasError, setHasError] = useState(false);
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
   if (!src || hasError) {
     return <div
       aria-label={alt}

@@ -2,6 +2,44 @@ import { useEffect, useState } from "react";
 import { PRODUCT_CATEGORIES } from "../data/seedData";
 import { calcMargin } from "../utils/export";
 import { ProductThumbnail } from "./ProductThumbnail";
+
+function compressProductImage(file, maxSize = 480, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) {
+        reject(new Error("Empty image data."));
+        return;
+      }
+      if (file.type === "image/svg+xml" || dataUrl.length < 40 * 1024) {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(dataUrl);
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || maxSize) * scale));
+        const height = Math.max(1, Math.round((img.height || maxSize) * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL("image/jpeg", quality);
+        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 export const ProductInspectorDrawer = ({
   isOpen,
   product,
@@ -19,10 +57,13 @@ export const ProductInspectorDrawer = ({
   const [variants, setVariants] = useState("1");
   const [status, setStatus] = useState("Active");
   const [image, setImage] = useState("");
+  const [imageBusy, setImageBusy] = useState(false);
+  const [imageError, setImageError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => {
     if (!isOpen) return;
     setConfirmDelete(false);
+    setImageError("");
     if (product) {
       setName(product.name);
       setSku(product.sku);
@@ -58,6 +99,26 @@ export const ProductInspectorDrawer = ({
   if (!isOpen) return null;
   const parsedCost = parseFloat(cost) || 0;
   const parsedRetail = parseFloat(retail) || 0;
+  const isUploadedDataUrl = typeof image === "string" && image.startsWith("data:image/");
+  const handleProductImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setImageError("Please select a valid image file (PNG, JPG, WebP, etc.).");
+      return;
+    }
+    setImageError("");
+    setImageBusy(true);
+    try {
+      const optimized = await compressProductImage(file);
+      setImage(optimized);
+    } catch (err) {
+      setImageError(err?.message || "Failed to process image.");
+    } finally {
+      setImageBusy(false);
+    }
+  };
   const marginPct = calcMargin(parsedCost, parsedRetail);
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -237,18 +298,58 @@ export const ProductInspectorDrawer = ({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <span className="font-label text-label-md text-light-on-surface">
-              Image URL (optional)
+              Product Image (URL or Upload)
             </span>
             <input
     type="url"
-    value={image}
-    onChange={(e) => setImage(e.target.value)}
-    placeholder="https://..."
+    value={isUploadedDataUrl ? "" : image}
+    onChange={(e) => {
+      setImageError("");
+      setImage(e.target.value);
+    }}
+    placeholder={isUploadedDataUrl ? "Uploaded image active (paste https:// URL to replace)" : "https://..."}
     className="w-full px-3 py-2 rounded bg-light-surface-container-lowest text-light-on-surface placeholder:text-light-on-surface-variant border border-light-outline-variant text-body-sm focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
   />
-          </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container text-light-on-surface font-label text-label-sm transition-colors cursor-pointer">
+                <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                  upload
+                </span>
+                <span>{imageBusy ? "Uploading..." : "Upload Image"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleProductImageUpload}
+                  className="hidden"
+                />
+              </label>
+              {image && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImage("");
+                    setImageError("");
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-light-error hover:bg-light-error-container/40 font-label text-label-sm transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    close
+                  </span>
+                  <span>Remove Image</span>
+                </button>
+              )}
+              {isUploadedDataUrl && (
+                <span className="font-label text-[11px] text-success">
+                  Image attached
+                </span>
+              )}
+            </div>
+            {imageError && (
+              <p className="font-body text-body-sm text-light-error">{imageError}</p>
+            )}
+          </div>
 
           <div className="mt-auto pt-5 border-t border-light-outline-variant flex items-center justify-between gap-3">
             {product && onDelete ? confirmDelete ? <div className="flex items-center gap-2">
