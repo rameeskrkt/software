@@ -224,13 +224,13 @@ export const BillingView = ({
       {
     /* Sales Summary KPIs */
   }
-      <section aria-label="Sales summary" className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+      <section aria-label="Sales summary" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-stretch">
         <article className="p-5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1">
           <header className="flex items-center justify-between">
             <h2 className="font-label text-label-md text-light-on-surface-variant">Total Sales</h2>
             <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">payments</span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               ₹{salesSummary.totalSales.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
@@ -242,7 +242,7 @@ export const BillingView = ({
             <h2 className="font-label text-label-md text-light-on-surface-variant">Today&apos;s Sales</h2>
             <span className="material-symbols-outlined text-[18px] text-light-secondary" aria-hidden="true">today</span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               ₹{salesSummary.todaySales.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
@@ -254,7 +254,7 @@ export const BillingView = ({
             <h2 className="font-label text-label-md text-light-on-surface-variant">Pending Amount</h2>
             <span className="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">schedule</span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               ₹{salesSummary.pendingAmount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
@@ -779,7 +779,7 @@ export const BillingView = ({
     className="p-6 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-4"
   >
             <div className="relative flex items-center justify-center min-h-[28px]">
-              <div className="text-center px-24">
+              <div className="text-center px-16 sm:px-24">
                 <p className="font-headline text-title-lg text-light-on-surface">
                   {brandName || "Barkuva"}
                 </p>

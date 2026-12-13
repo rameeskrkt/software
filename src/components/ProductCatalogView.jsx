@@ -89,7 +89,7 @@ export const ProductCatalogView = ({
   }
       <section
     aria-label="Catalog summary"
-    className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch"
+    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-stretch"
   >
         <article
       role="button"
@@ -119,7 +119,7 @@ export const ProductCatalogView = ({
               inventory_2
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {kpis.total}
             </p>
@@ -165,7 +165,7 @@ export const ProductCatalogView = ({
               trending_up
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {kpis.avgMargin.toFixed(1)}%
             </p>
@@ -219,7 +219,7 @@ export const ProductCatalogView = ({
               {styles.icon}
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className={`font-headline text-headline-lg tabular-nums ${styles.count}`}>
               {kpis.lowStockCount}
             </p>
@@ -283,7 +283,99 @@ export const ProductCatalogView = ({
     /* Product Table */
   }
       <section aria-label="Products list">
-        <div className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+        {/* Mobile Card View (< md) */}
+        {filteredProducts.length > 0 && (
+          <div className="md:hidden space-y-3">
+            {filteredProducts.map((p) => {
+              const margin = calcMargin(p.cost, p.retail).toFixed(1);
+              return (
+                <article
+                  key={p.id}
+                  onClick={() => onEditProduct(p)}
+                  className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 space-y-3 cursor-pointer active:bg-light-surface-container-low"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ProductThumbnail src={p.image} alt={p.name} category={p.category} />
+                      <div className="min-w-0">
+                        <div className="font-label text-label-lg text-light-on-surface truncate">
+                          {p.name}
+                        </div>
+                        <div className="font-mono text-mono-sm text-light-on-surface-variant truncate">
+                          {p.sku} · {p.category}
+                        </div>
+                      </div>
+                    </div>
+                    <StatusBadge status={p.status} />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-light-outline-variant/60 text-body-sm">
+                    <div>
+                      <div className="text-light-on-surface-variant text-[11px]">Retail</div>
+                      <div className="font-label text-label-md text-light-on-surface tabular-nums">
+                        {currencySymbol}{p.retail.toFixed(2)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-light-on-surface-variant text-[11px]">Margin</div>
+                      <div className="font-label text-label-md text-light-secondary tabular-nums">
+                        {margin}%
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-light-on-surface-variant text-[11px]">Stock</div>
+                      <div className="font-label text-label-md text-light-on-surface tabular-nums">
+                        {p.stock}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between pt-2 border-t border-light-outline-variant/60"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="font-body text-body-sm text-light-on-surface-variant">
+                      Cost: {currencySymbol}{p.cost.toFixed(2)} · {p.variants} {p.variants === 1 ? "option" : "options"}
+                    </span>
+                    {confirmDeleteId === p.id ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteProduct(p.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="px-2.5 py-1 rounded bg-light-error text-light-on-error font-label text-label-sm cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 rounded border border-light-outline-variant text-light-on-surface-variant font-label text-label-sm cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        aria-label={`Delete ${p.name}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-light-on-surface-variant hover:text-light-error hover:bg-light-surface-container-low font-label text-label-sm cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">delete</span>
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        <div className={`${filteredProducts.length > 0 ? "hidden md:block" : ""} w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden`}>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>

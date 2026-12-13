@@ -107,29 +107,29 @@ export const TopNav = ({
     e.target.value = "";
   };
   return <header className="sticky top-0 z-20 bg-light-surface-container-lowest border-b border-light-outline-variant">
-      <div className="w-full px-3 sm:px-5 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4 lg:gap-5 min-w-0">
+      <div className="w-full px-3 sm:px-5 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-3 lg:gap-4 min-w-0">
           <button
     type="button"
     onClick={openModal}
     title="Click to customize logo and brand name"
-    className="flex items-center gap-2.5 px-1.5 py-1 -ml-1.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer"
+    className="flex items-center gap-2 px-1.5 py-1 -ml-1.5 rounded-md hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap shrink-0 cursor-pointer min-w-0"
   >
             {brand?.logoImage ? <img
     src={brand.logoImage}
     alt={brand.name || "Brand logo"}
-    className="w-8 h-8 rounded object-cover border border-light-outline-variant bg-light-surface-container-low"
-  /> : <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center">
+    className="w-8 h-8 rounded object-cover border border-light-outline-variant bg-light-surface-container-low shrink-0"
+  /> : <span className="w-8 h-8 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 {brand?.icon || "inventory_2"}
               </span>
             </span>}
-            <span className="font-headline text-title-lg text-light-on-surface">{brand?.name || "Barkuva"}</span>
+            <span className="font-headline text-title-md sm:text-title-lg text-light-on-surface max-w-[120px] sm:max-w-[200px] truncate">{brand?.name || "Barkuva"}</span>
           </button>
 
-          <span className="hidden md:block h-5 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
+          <span className="hidden xl:block h-5 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
 
-          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1">
+          <nav aria-label="Main navigation" className="hidden xl:flex items-center gap-1">
             {visibleNavItems.map((item) => {
     const isActive = activeTab === item.id;
     return <button
@@ -145,10 +145,10 @@ export const TopNav = ({
           </nav>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <div
             title={clockNow.toLocaleString()}
-            className="hidden lg:flex flex-col items-end justify-center leading-tight pr-2.5 border-r border-light-outline-variant/70 select-none shrink-0"
+            className="hidden md:flex flex-col items-end justify-center leading-tight pr-2.5 border-r border-light-outline-variant/70 select-none shrink-0"
           >
             <span className="font-headline text-[13px] font-semibold tracking-tight text-light-on-surface tabular-nums whitespace-nowrap">
               {formattedTime}
@@ -163,7 +163,8 @@ export const TopNav = ({
               type="button"
               onClick={onInstallApp}
               title="Download Windows .exe App or Install"
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-md border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              aria-label="Download .exe"
+              className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-md border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low text-light-on-surface font-label text-label-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
                 download
@@ -191,7 +192,7 @@ export const TopNav = ({
                           ? "Click to sync pending offline changes now"
                           : "Connected and synced"
                   }
-                  className={`inline-flex items-center gap-1.5 h-full px-2.5 font-label text-label-sm transition-colors ${
+                  className={`inline-flex items-center gap-1.5 h-full px-2 sm:px-2.5 font-label text-label-sm transition-colors ${
                     syncStatus.syncing
                       ? "bg-light-primary/10 text-light-primary"
                       : !syncStatus.isOnline
@@ -212,7 +213,7 @@ export const TopNav = ({
                             : "bg-success"
                     }`}
                   />
-                  <span>
+                  <span className="hidden sm:inline">
                     {syncStatus.syncing
                       ? "Syncing..."
                       : !syncStatus.isOnline
@@ -227,10 +228,10 @@ export const TopNav = ({
               )}
 
               {syncStatus && (
-                <span className="h-4 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:block h-4 w-px bg-light-outline-variant/80 shrink-0" aria-hidden="true" />
               )}
 
-              <span className="inline-flex items-center gap-1.5 px-2.5 font-label text-label-sm max-w-[130px]">
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 font-label text-label-sm max-w-[110px] lg:max-w-[140px]">
                 <span className="truncate">{currentUser.shopName}</span>
               </span>
 
@@ -253,12 +254,12 @@ export const TopNav = ({
           {showPrimaryAction && !readOnlyMode && <button
     type="button"
     onClick={onPrimaryAction}
-    className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+    className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-md bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors duration-state-change ease-state-change whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
   >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               add
             </span>
-            <span className="font-label text-label-lg">
+            <span className="font-label text-label-md sm:text-label-lg">
               {primaryActionLabel || (isBilling ? "New Bill" : "Add Product")}
             </span>
           </button>}
@@ -266,11 +267,11 @@ export const TopNav = ({
       </div>
 
       {
-    /* Mobile Navigation Strip */
+    /* Mobile & Tablet Navigation Strip */
   }
       <nav
-    aria-label="Mobile navigation"
-    className="flex md:hidden items-center gap-1 px-3 sm:px-5 pb-2.5 overflow-x-auto border-t border-light-outline-variant/50 pt-2"
+    aria-label="Mobile and tablet navigation"
+    className="flex xl:hidden items-center gap-1 px-3 sm:px-5 pb-2.5 overflow-x-auto border-t border-light-outline-variant/50 pt-2"
   >
         {visibleNavItems.map((item) => {
     const isActive = activeTab === item.id;
@@ -279,7 +280,7 @@ export const TopNav = ({
       type="button"
       onClick={() => onSelectTab(item.id)}
       aria-current={isActive ? "page" : void 0}
-      className={`px-3 py-1.5 rounded transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${isActive ? "bg-light-surface-container-low text-light-primary" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
+      className={`px-3.5 py-1.5 rounded-md transition-colors duration-state-change whitespace-nowrap shrink-0 cursor-pointer ${isActive ? "bg-light-surface-container-low text-light-primary font-semibold" : "text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface"}`}
     >
               <span className="font-label text-label-md">{item.label}</span>
             </button>;

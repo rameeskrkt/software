@@ -578,7 +578,7 @@ export default function App() {
           className="w-full max-w-5xl rounded-xl bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden grid grid-cols-1 lg:grid-cols-12 shadow-sm"
         >
           {/* Left Visual Theme Panel */}
-          <div className="relative lg:col-span-6 min-h-72 lg:min-h-[620px] bg-light-surface-container overflow-hidden flex flex-col justify-end">
+          <div className="relative lg:col-span-6 min-h-52 sm:min-h-72 lg:min-h-[620px] bg-light-surface-container overflow-hidden flex flex-col justify-end">
             <img
               src={shopHeroImg}
               alt="Warm sunlit boutique shop counter with terracotta accents and modern point-of-sale display"
@@ -923,7 +923,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-light-surface">
+    <div className="min-h-screen flex flex-col bg-light-surface overflow-x-hidden">
       {currentUser?.uiMessage && (
         <div
           role="alert"

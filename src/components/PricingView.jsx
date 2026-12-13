@@ -46,7 +46,7 @@ export const PricingView = ({
   }
       <section
     aria-label="Pricing summary"
-    className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch"
+    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-stretch"
   >
         <article className="p-5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1 h-full">
           <header className="flex items-center justify-between">
@@ -60,7 +60,7 @@ export const PricingView = ({
               sell
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {currencySymbol}{kpis.avgRetail.toFixed(2)}
             </p>
@@ -82,7 +82,7 @@ export const PricingView = ({
               percent
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {kpis.avgMargin.toFixed(1)}%
             </p>
@@ -104,7 +104,7 @@ export const PricingView = ({
               payments
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {currencySymbol}{kpis.potentialProfit.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
@@ -120,10 +120,10 @@ export const PricingView = ({
   }
       <form
     onSubmit={handleBulkApply}
-    className="p-4 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-md"
+    className="p-4 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col lg:flex-row lg:items-end justify-between gap-gutter-md"
   >
-        <div className="flex flex-col sm:flex-row sm:items-end gap-gutter-md flex-1">
-          <label className="flex flex-col gap-1.5 sm:w-56">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:items-end gap-gutter-md flex-1">
+          <label className="flex flex-col gap-1.5 lg:w-56">
             <span className="font-label text-label-md text-light-on-surface">
               Target collection
             </span>
@@ -139,7 +139,7 @@ export const PricingView = ({
             </select>
           </label>
 
-          <label className="flex flex-col gap-1.5 sm:w-44">
+          <label className="flex flex-col gap-1.5 lg:w-44">
             <span className="font-label text-label-md text-light-on-surface">
               Retail adjustment (%)
             </span>
@@ -170,7 +170,80 @@ export const PricingView = ({
     /* Pricing Matrix Table */
   }
       <section aria-label="Pricing matrix">
-        <div className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+        {/* Mobile Pricing Cards (< md) */}
+        <div className="md:hidden space-y-3">
+          {products.map((p) => {
+            const unitProfit = p.retail - p.cost;
+            const margin = calcMargin(p.cost, p.retail);
+            return (
+              <article
+                key={p.id}
+                className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ProductThumbnail src={p.image} alt={p.name} category={p.category} />
+                    <div className="min-w-0">
+                      <div className="font-label text-label-lg text-light-on-surface truncate">
+                        {p.name}
+                      </div>
+                      <div className="font-mono text-mono-sm text-light-on-surface-variant truncate">
+                        {p.sku} · {p.category}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-label text-label-md text-light-secondary tabular-nums">
+                      {margin.toFixed(1)}%
+                    </div>
+                    <div className="text-[11px] text-light-on-surface-variant tabular-nums">
+                      +{currencySymbol}{unitProfit.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-light-outline-variant/60">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Studio Cost ({currencySymbol})
+                    </span>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      aria-label={`Studio cost for ${p.name}`}
+                      value={p.cost}
+                      onChange={(e) => {
+                        const val = Math.max(0, parseFloat(e.target.value) || 0);
+                        onUpdatePrice(p.id, val, p.retail);
+                      }}
+                      className="w-full px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant text-body-md tabular-nums focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm text-light-on-surface-variant">
+                      Retail Price ({currencySymbol})
+                    </span>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      aria-label={`Retail price for ${p.name}`}
+                      value={p.retail}
+                      onChange={(e) => {
+                        const val = Math.max(0, parseFloat(e.target.value) || 0);
+                        onUpdatePrice(p.id, p.cost, val);
+                      }}
+                      className="w-full px-3 py-1.5 rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg tabular-nums focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary"
+                    />
+                  </label>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>

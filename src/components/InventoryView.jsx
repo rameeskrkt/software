@@ -49,7 +49,7 @@ export const InventoryView = ({
   }
       <section
     aria-label="Inventory summary"
-    className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch"
+    className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-stretch"
   >
         <article className="p-5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col gap-1 h-full">
           <header className="flex items-center justify-between">
@@ -63,7 +63,7 @@ export const InventoryView = ({
               warehouse
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {kpis.totalUnits}
             </p>
@@ -85,7 +85,7 @@ export const InventoryView = ({
               account_balance_wallet
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {currencySymbol}{kpis.totalCostValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
@@ -107,7 +107,7 @@ export const InventoryView = ({
               production_quantity_limits
             </span>
           </header>
-          <div className="flex items-baseline gap-2 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mt-1">
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
               {kpis.restockCount}
             </p>
@@ -140,7 +140,78 @@ export const InventoryView = ({
     /* Inventory Table */
   }
       <section aria-label="Inventory stock table">
-        <div className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden">
+        {/* Mobile Stock Cards (< md) */}
+        {filtered.length > 0 && (
+          <div className="md:hidden space-y-3">
+            {filtered.map((p) => {
+              const value = p.stock * p.cost;
+              return (
+                <article
+                  key={p.id}
+                  className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-4 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onEditProduct(p)}
+                      className="flex items-center gap-3 text-left min-w-0 cursor-pointer"
+                    >
+                      <ProductThumbnail src={p.image} alt={p.name} category={p.category} />
+                      <div className="min-w-0">
+                        <div className="font-label text-label-lg text-light-on-surface truncate">
+                          {p.name}
+                        </div>
+                        <div className="font-mono text-mono-sm text-light-on-surface-variant truncate">
+                          {p.sku} · {p.category}
+                        </div>
+                      </div>
+                    </button>
+                    <StatusBadge status={p.status} />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-light-outline-variant/60 text-body-sm">
+                    <div>
+                      <span className="text-light-on-surface-variant">On Hand: </span>
+                      <strong className="font-label text-label-lg text-light-on-surface tabular-nums">{p.stock}</strong>
+                    </div>
+                    <div className="text-light-on-surface-variant tabular-nums">
+                      Value: {currencySymbol}{value.toFixed(2)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      aria-label={`Remove 1 unit from ${p.name}`}
+                      disabled={p.stock <= 0}
+                      onClick={() => onAdjustStock(p.id, -1)}
+                      className="flex-1 h-9 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container disabled:opacity-40 font-label text-label-md cursor-pointer"
+                    >
+                      -1
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Add 1 unit to ${p.name}`}
+                      onClick={() => onAdjustStock(p.id, 1)}
+                      className="flex-1 h-9 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container font-label text-label-md cursor-pointer"
+                    >
+                      +1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAdjustStock(p.id, 10)}
+                      className="flex-[1.6] h-9 px-3 rounded bg-light-surface-container-low text-light-primary border border-light-outline-variant hover:bg-light-primary hover:text-light-on-primary transition-colors font-label text-label-md cursor-pointer"
+                    >
+                      +10 Restock
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        <div className={`${filtered.length > 0 ? "hidden md:block" : ""} w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant overflow-hidden`}>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
