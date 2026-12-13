@@ -569,12 +569,27 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
+                        {reqItem.googlePicture && (
+                          <img
+                            src={reqItem.googlePicture}
+                            alt={reqItem.googleName || reqItem.email}
+                            className="w-6 h-6 rounded-full border border-light-outline-variant object-cover"
+                          />
+                        )}
                         <span className="inline-flex items-center gap-1.5 font-headline text-title-md text-light-on-surface">
                           <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
                             mail
                           </span>
                           <span>{reqItem.email}</span>
                         </span>
+                        {reqItem.googleVerified && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                              verified
+                            </span>
+                            <span>Google Verified</span>
+                          </span>
+                        )}
                         <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
                           Allow login?
                         </span>
@@ -583,7 +598,7 @@ export function BackendControlWebsite({ onNavigateStorefront }) {
                         </span>
                       </div>
                       <p className="font-body text-body-sm text-light-on-surface-variant">
-                        Requested at {formatDateTime(reqItem.createdAt)} · Shop Name:{" "}
+                        {reqItem.googleName ? `${reqItem.googleName} · ` : ""}Requested at {formatDateTime(reqItem.createdAt)} · Shop Name:{" "}
                         <strong className="text-light-on-surface">{reqItem.shopName}</strong>
                       </p>
                     </div>

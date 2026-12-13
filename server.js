@@ -23,6 +23,9 @@ const DIST_DIR = path.join(__dirname, "dist");
 const PUBLIC_ONLY = process.env.PUBLIC_ONLY === "true";
 const ADMIN_API_KEY = String(process.env.ADMIN_API_KEY || "").trim();
 const DATABASE_URL = String(process.env.DATABASE_URL || "").trim();
+const GOOGLE_CLIENT_ID = String(
+  process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || ""
+).trim();
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || "")
   .split(",")
   .map((s) => s.trim())
@@ -865,7 +868,95 @@ app.post("/api/admin/logout", (req, res) => {
   res.json({ ok: true });
 });
 
+// Google ID Token verification (OIDC JWKS with in-memory cache)
+let googleJwksCache = { keys: [], expiresAt: 0 };
+
+async function fetchGoogleJwks(forceRefresh = false) {
+  if (!forceRefresh && googleJwksCache.keys.length > 0 && Date.now() < googleJwksCache.expiresAt) {
+    return googleJwksCache.keys;
+  }
+  const resp = await fetch("https://www.googleapis.com/oauth2/v3/certs");
+  if (!resp.ok) {
+    throw new Error(`Could not fetch Google signing certificates (${resp.status}).`);
+  }
+  const data = await resp.json();
+  const keys = Array.isArray(data?.keys) ? data.keys : [];
+  const cacheControl = resp.headers.get("cache-control") || "";
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) * 1000 : 3600 * 1000;
+  googleJwksCache = { keys, expiresAt: Date.now() + ttlMs };
+  return keys;
+}
+
+async function verifyGoogleIdToken(idToken, expectedClientId) {
+  if (!expectedClientId) {
+    throw new Error("Google Sign-In is not configured on the server (missing GOOGLE_CLIENT_ID).");
+  }
+  const parts = String(idToken || "").split(".");
+  if (parts.length !== 3) {
+    throw new Error("Invalid Google credential format.");
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
+    payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+  } catch {
+    throw new Error("Malformed Google credential token.");
+  }
+  if (header?.alg !== "RS256" || !header?.kid) {
+    throw new Error("Unsupported Google token signature algorithm.");
+  }
+
+  let keys = await fetchGoogleJwks(false);
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) {
+    keys = await fetchGoogleJwks(true);
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk) {
+    throw new Error("Google signing key not found.");
+  }
+
+  const publicKey = crypto.createPublicKey({ key: jwk, format: "jwk" });
+  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
+  const signature = Buffer.from(sigB64, "base64url");
+  const sigValid = crypto.verify("RSA-SHA256", signingInput, publicKey, signature);
+  if (!sigValid) {
+    throw new Error("Google token signature verification failed.");
+  }
+
+  const issuer = String(payload?.iss || "");
+  if (issuer !== "https://accounts.google.com" && issuer !== "accounts.google.com") {
+    throw new Error("Invalid Google token issuer.");
+  }
+  if (payload?.aud !== expectedClientId) {
+    throw new Error("Google token audience mismatch.");
+  }
+  if (!payload?.exp || Number(payload.exp) * 1000 <= Date.now()) {
+    throw new Error("Google sign-in token expired. Please try again.");
+  }
+  const email = String(payload?.email || "").trim().toLowerCase();
+  if (!email || payload?.email_verified !== true) {
+    throw new Error("Your Google account email is not verified.");
+  }
+  return {
+    email,
+    name: String(payload?.name || "").trim(),
+    picture: String(payload?.picture || "").trim(),
+    sub: String(payload?.sub || "").trim()
+  };
+}
+
 // Shop Auth Endpoints
+app.get("/api/auth/config", (req, res) => {
+  res.json({
+    googleClientId: GOOGLE_CLIENT_ID,
+    googleConfigured: Boolean(GOOGLE_CLIENT_ID)
+  });
+});
+
 app.get("/api/auth/session", (req, res) => {
   const shopSession = getShopSession(req);
   if (!shopSession) {
@@ -875,6 +966,65 @@ app.get("/api/auth/session", (req, res) => {
     authenticated: true,
     user: toPublicShop(shopSession.shop),
     serverTime: Date.now()
+  });
+});
+
+app.post("/api/auth/google-request", async (req, res) => {
+  const credential = String(req.body?.credential || "").trim();
+  const shopName = String(req.body?.shopName || "").trim();
+  if (!shopName) {
+    return res.status(400).json({ error: "Please enter your Shop Name first." });
+  }
+  if (!credential) {
+    return res.status(400).json({ error: "Google credential is required." });
+  }
+
+  let googleUser;
+  try {
+    googleUser = await verifyGoogleIdToken(credential, GOOGLE_CLIENT_ID);
+  } catch (err) {
+    return res.status(401).json({ error: err.message || "Google verification failed." });
+  }
+
+  pruneLoginRequests();
+  const existingShop = (db.shops || []).find(
+    (s) => String(s.email || "").trim().toLowerCase() === googleUser.email
+  );
+
+  const id = `req_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+  const requestToken = crypto.randomBytes(24).toString("hex");
+  const createdAt = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+  const entry = {
+    id,
+    email: googleUser.email,
+    googleName: googleUser.name,
+    googlePicture: googleUser.picture,
+    googleVerified: true,
+    shopName,
+    status: "pending",
+    requestTokenHash: hashRequestToken(requestToken),
+    createdAt,
+    expiresAt,
+    resolvedAt: null,
+    ip: getClientIp(req),
+    shopId: existingShop?.id || null,
+    existingShop: Boolean(existingShop)
+  };
+
+  db.loginRequests = [entry, ...(db.loginRequests || [])];
+  commitAndBroadcast("auth", `Google login request from ${googleUser.email} (${shopName})`);
+
+  res.status(201).json({
+    ok: true,
+    requestId: id,
+    requestToken,
+    email: googleUser.email,
+    googleName: googleUser.name,
+    googlePicture: googleUser.picture,
+    shopName,
+    expiresAt
   });
 });
 

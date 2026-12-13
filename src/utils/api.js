@@ -59,12 +59,18 @@ export const api = {
       method: "POST"
     }),
 
-  // Shop Auth (HttpOnly cookie session + Email Approval)
+  // Shop Auth (HttpOnly cookie session + Google OAuth Approval)
+  getAuthConfig: () => request("/api/auth/config", { timeoutMs: 5000 }),
   getShopSession: (timeoutMs = 3500) => request("/api/auth/session", { timeoutMs }),
   loginShop: (shopName, password) =>
     request("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ shopName, password })
+    }),
+  requestGoogleLogin: (credential, shopName) =>
+    request("/api/auth/google-request", {
+      method: "POST",
+      body: JSON.stringify({ credential, shopName })
     }),
   requestEmailLogin: (email, shopName = "") =>
     request("/api/auth/email-request", {

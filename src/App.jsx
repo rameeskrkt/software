@@ -171,8 +171,12 @@ export default function App() {
   } = useSelector((s) => s.storefront);
 
   // Local UI/form state (kept outside Redux)
-  const [loginEmail, setLoginEmail] = useState("");
   const [loginShopName, setLoginShopName] = useState("");
+  const [googleClientId, setGoogleClientId] = useState(() =>
+    (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim()
+  );
+  const [authConfigLoaded, setAuthConfigLoaded] = useState(false);
+  const [gisReady, setGisReady] = useState(false);
   const [requestBusy, setRequestBusy] = useState(false);
   const [pendingLoginReq, setPendingLoginReq] = useState(null); // { requestId, requestToken, email, shopName }
   const [localFormError, setLocalFormError] = useState("");
@@ -181,7 +185,14 @@ export default function App() {
 
   const toastTimerRef = useRef(null);
   const customerInputRef = useRef(null);
+  const shopNameInputRef = useRef(null);
+  const googleBtnContainerRef = useRef(null);
+  const loginShopNameRef = useRef("");
   const pwa = usePwaInstall();
+
+  useEffect(() => {
+    loginShopNameRef.current = loginShopName;
+  }, [loginShopName]);
 
   const showToast = useCallback(
     (msg) => {
@@ -290,7 +301,103 @@ export default function App() {
     if (link) link.setAttribute("href", "/favicon.svg");
   }, [brand.tagline, activeShopName]);
 
-  // Poll backend for approval when waiting on an email login request
+  // Load Google OAuth Client ID from backend config when on login screen
+  useEffect(() => {
+    if (currentUser) return;
+    let active = true;
+    api
+      .getAuthConfig()
+      .then((cfg) => {
+        if (!active) return;
+        if (cfg?.googleClientId) {
+          setGoogleClientId(String(cfg.googleClientId).trim());
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAuthConfigLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
+
+  // Load Google Identity Services script once googleClientId is known
+  useEffect(() => {
+    if (currentUser || !googleClientId) return;
+    if (window.google?.accounts?.id) {
+      setGisReady(true);
+      return;
+    }
+    const existing = document.getElementById("google-gsi-client");
+    if (existing) {
+      const onLoad = () => setGisReady(true);
+      existing.addEventListener("load", onLoad);
+      return () => existing.removeEventListener("load", onLoad);
+    }
+    const script = document.createElement("script");
+    script.id = "google-gsi-client";
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => setGisReady(true);
+    script.onerror = () => {
+      setLocalFormError("Could not load Google Sign-In. Check your internet connection.");
+    };
+    document.head.appendChild(script);
+  }, [currentUser, googleClientId]);
+
+  const handleGoogleCredential = useCallback(async (response) => {
+    const shopName = loginShopNameRef.current.trim();
+    if (!shopName) {
+      setLocalFormError("Please enter your Shop Name first.");
+      shopNameInputRef.current?.focus();
+      return;
+    }
+    if (!response?.credential) {
+      setLocalFormError("Google sign-in did not return a valid credential.");
+      return;
+    }
+    setLocalFormError("");
+    setRequestBusy(true);
+    try {
+      const res = await api.requestGoogleLogin(response.credential, shopName);
+      setPendingLoginReq({
+        requestId: res.requestId,
+        requestToken: res.requestToken,
+        email: res.email,
+        shopName: res.shopName
+      });
+    } catch (err) {
+      setLocalFormError(err.message || "Could not send Google login request.");
+    } finally {
+      setRequestBusy(false);
+    }
+  }, []);
+
+  // Initialize & render the official Google Sign-In button
+  useEffect(() => {
+    if (currentUser || pendingLoginReq || !googleClientId || !gisReady) return;
+    const container = googleBtnContainerRef.current;
+    const gsi = window.google?.accounts?.id;
+    if (!container || !gsi) return;
+
+    gsi.initialize({
+      client_id: googleClientId,
+      callback: handleGoogleCredential
+    });
+    container.innerHTML = "";
+    const width = Math.min(400, Math.max(240, container.offsetWidth || 360));
+    gsi.renderButton(container, {
+      theme: "outline",
+      size: "large",
+      text: "continue_with",
+      shape: "rectangular",
+      width
+    });
+  }, [currentUser, pendingLoginReq, googleClientId, gisReady, handleGoogleCredential]);
+
+  // Poll backend for approval when waiting on a Google login request
   useEffect(() => {
     if (!pendingLoginReq?.requestId || !pendingLoginReq?.requestToken || currentUser) return;
     let active = true;
@@ -314,7 +421,6 @@ export default function App() {
           );
           if (completeEmailLoginThunk.fulfilled.match(result)) {
             setPendingLoginReq(null);
-            setLoginEmail("");
             setLoginShopName("");
           } else {
             completing = false;
@@ -344,31 +450,6 @@ export default function App() {
       window.clearInterval(timer);
     };
   }, [pendingLoginReq, currentUser, dispatch]);
-
-  const handleLoginSubmit = async (e) => {
-    e.preventDefault();
-    const email = loginEmail.trim().toLowerCase();
-    const shopName = loginShopName.trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-      setLocalFormError("Please enter a valid email address.");
-      return;
-    }
-    setLocalFormError("");
-    setRequestBusy(true);
-    try {
-      const res = await api.requestEmailLogin(email, shopName);
-      setPendingLoginReq({
-        requestId: res.requestId,
-        requestToken: res.requestToken,
-        email: res.email,
-        shopName: res.shopName
-      });
-    } catch (err) {
-      setLocalFormError(err.message || "Could not send login request.");
-    } finally {
-      setRequestBusy(false);
-    }
-  };
 
   const handleCancelLoginRequest = async () => {
     const current = pendingLoginReq;
@@ -496,7 +577,7 @@ export default function App() {
                 Your counter, inventory, and daily sales in one calm workspace.
               </h2>
               <p className="font-body text-body-sm text-light-inverse-on-surface text-pretty max-w-prose">
-                Sign in with your email address — once the administrator allows your request, your workspace opens automatically.
+                Enter your Shop Name and verify with Google — once the administrator allows your request, your workspace opens automatically.
               </p>
             </div>
           </div>
@@ -519,7 +600,7 @@ export default function App() {
                   <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
                     {pendingLoginReq
                       ? "Waiting for administrator approval"
-                      : "Sign in using your existing email address"}
+                      : "Enter your Shop Name & verify with your Google account"}
                   </p>
                 </div>
               </header>
@@ -537,7 +618,7 @@ export default function App() {
                         Approval Request Sent
                       </div>
                       <div className="font-body text-body-sm text-light-on-surface-variant">
-                        Asking backend admin to allow your sign in
+                        Shop: <strong className="text-light-on-surface">{pendingLoginReq.shopName}</strong>
                       </div>
                     </div>
                   </div>
@@ -567,37 +648,77 @@ export default function App() {
                     onClick={handleCancelLoginRequest}
                     className="w-full py-2.5 px-4 rounded border border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container text-light-on-surface font-label text-label-md transition-colors cursor-pointer"
                   >
-                    Cancel &amp; Use Another Email
+                    Cancel &amp; Use Another Account
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleLoginSubmit} className="flex flex-col gap-gutter-lg">
+                <div className="flex flex-col gap-gutter-lg">
                   <label className="flex flex-col gap-gutter-xs w-full">
-                    <span className="font-label text-label-md text-light-on-surface">Email Address</span>
+                    <span className="font-label text-label-md text-light-on-surface">
+                      1. Shop Name
+                    </span>
                     <input
-                      type="email"
+                      ref={shopNameInputRef}
+                      type="text"
                       required
-                      autoComplete="email"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="Enter your email address"
+                      autoComplete="organization"
+                      value={loginShopName}
+                      onChange={(e) => {
+                        setLoginShopName(e.target.value);
+                        if (localFormError) setLocalFormError("");
+                      }}
+                      placeholder="Enter your shop name"
                       className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
                     />
                   </label>
 
-                  <label className="flex flex-col gap-gutter-xs w-full">
+                  <div className="flex flex-col gap-gutter-xs w-full">
                     <span className="font-label text-label-md text-light-on-surface">
-                      Shop Name <span className="text-light-on-surface-variant font-normal">(optional)</span>
+                      2. Verify with Google Account
                     </span>
-                    <input
-                      type="text"
-                      autoComplete="organization"
-                      value={loginShopName}
-                      onChange={(e) => setLoginShopName(e.target.value)}
-                      placeholder="Enter your shop name (optional)"
-                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change ease-state-change"
-                    />
-                  </label>
+
+                    {!googleClientId && authConfigLoaded ? (
+                      <div className="p-3.5 rounded border border-warning/40 bg-warning-container text-on-warning-container font-body text-body-sm space-y-1">
+                        <div className="font-label text-label-md">Google Sign-In Setup Required</div>
+                        <p>
+                          Set <code className="font-mono font-semibold">GOOGLE_CLIENT_ID</code> in your server <code className="font-mono">.env</code> or Render Environment Variables to enable official Google verification.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="relative">
+                        <div
+                          ref={googleBtnContainerRef}
+                          className={`min-h-[44px] flex items-center ${
+                            requestBusy || loginBusy ? "opacity-60 pointer-events-none" : ""
+                          }`}
+                        />
+                        {!loginShopName.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLocalFormError("Please enter your Shop Name first.");
+                              shopNameInputRef.current?.focus();
+                            }}
+                            className="absolute inset-0 z-10 w-full h-full rounded cursor-pointer bg-white/55 flex items-center justify-center text-body-sm font-label text-light-on-surface-variant hover:bg-white/40 transition-colors"
+                          >
+                            Enter Shop Name above to continue with Google
+                          </button>
+                        )}
+                        {!gisReady && googleClientId && (
+                          <div className="w-full py-2.5 px-4 rounded border border-light-outline-variant bg-light-surface-container-low text-center font-body text-body-sm text-light-on-surface-variant">
+                            Loading Google Sign-In...
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {requestBusy && (
+                    <div className="p-3 rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-sm text-light-on-surface flex items-center gap-2">
+                      <span className="w-4 h-4 border-2 border-light-primary border-t-transparent rounded-full animate-spin shrink-0" />
+                      <span>Sending verified Google request to backend...</span>
+                    </div>
+                  )}
 
                   {displayError && (
                     <div
@@ -610,18 +731,7 @@ export default function App() {
                       <span>{displayError}</span>
                     </div>
                   )}
-
-                  <button
-                    type="submit"
-                    disabled={requestBusy || loginBusy}
-                    className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-lg transition-colors duration-state-change ease-state-change cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      send
-                    </span>
-                    <span>{requestBusy ? "Sending Request..." : "Request Login"}</span>
-                  </button>
-                </form>
+                </div>
               )}
             </div>
 
